@@ -1,0 +1,125 @@
+# Architecture
+
+How Kino works inside, and how to build it. For setup, see [Installation](installation.md).
+
+## Overview
+
+```mermaid
+flowchart LR
+    subgraph Kino["Kino (one app, on the projector)"]
+        UI["Screens<br/>Main · Detail · Addons"]
+        Rows["Rows<br/>what each tab shows"]
+        Addons["Addons<br/>protocol client"]
+        Player["PlayerActivity<br/>Media3 ExoPlayer"]
+        Torrent["Torrent<br/>libtorrent"]
+        Store[("Settings · History<br/>SharedPreferences")]
+        Disk[("Temporary video file")]
+    end
+    UI --> Rows --> Addons
+    UI --> Player
+    UI --> Store
+    Player --> Store
+    Player --> Torrent --> Disk
+    Addons <-->|"HTTP + JSON"| Remote["Stremio addons"]
+    Torrent <-->|"BitTorrent"| Peers["Peers and trackers"]
+    Player <-->|"HTTP"| Direct["Direct links, subtitle files"]
+```
+
+### Playing a torrent
+
+There's no local web server. ExoPlayer reads the partly downloaded file through a custom `DataSource`, which waits until the piece it needs has arrived.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant D as DetailActivity
+    participant A as Addons
+    participant P as PlayerActivity
+    participant T as Torrent
+    You->>D: Pick a title
+    D->>A: streams(type, id)
+    A-->>D: Playable streams, sorted
+    You->>P: Pick a stream
+    P->>T: prepare()
+    T->>T: Find peers, fetch file details
+    loop While playing
+        P->>T: await(position)
+        T->>T: Prioritise the pieces just ahead
+        T-->>P: Bytes ready to read
+    end
+    You->>P: Leave the player
+    P->>T: close(), delete the video
+```
+
+### Main types
+
+```mermaid
+classDiagram
+    class Addon {
+        catalogs
+        supports(resource, type, id)
+        catalog() meta() streams() subtitles()
+    }
+    class Catalog {
+        type, id, name
+        genres
+    }
+    class Item {
+        id, type, name
+        poster, rating, progress
+    }
+    class Row {
+        title
+        items
+        loader
+    }
+    class Torrent {
+        prepare() seek() await() close()
+    }
+    class TorrentDataSource {
+        open() read() close()
+    }
+    Addon "1" *-- "many" Catalog
+    Row o-- "many" Item
+    Row ..> Addon : loads from
+    TorrentDataSource --> Torrent : reads through
+```
+
+### Where things are
+
+Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
+
+| File | Job |
+|---|---|
+| `Addons.kt` | Addon protocol, parsing, stream filtering and sorting |
+| `Rows.kt` | Which rows each tab shows |
+| `MainActivity.kt` | Top bar, tabs, poster rows, settings |
+| `DetailActivity.kt` | Film/show page, episodes, stream list |
+| `PlayerActivity.kt` | Playback, subtitles, scrubbing |
+| `Torrent.kt` | Torrent session, piece priorities, ExoPlayer data source |
+| `AddonsActivity.kt` | Add and remove addons |
+| `Settings.kt`, `History.kt` | Saved preferences and progress |
+| `Ui.kt` | Shared view helpers and image loading |
+
+### Design rules
+
+- Plain views. No Compose, WebView or animations.
+- Rows load only when they're about to be seen.
+- The torrent engine runs only while the player is open, and the video is deleted on exit.
+- The whole file must fit in free storage, because it's written to disk as it plays.
+
+Findings and open questions are in [NOTES.md](../NOTES.md).
+
+## Build
+
+Needs JDK 17 and the Android SDK (platform 36).
+
+```sh
+./gradlew testDebugUnitTest assembleRelease
+```
+
+The APK is written to `app/build/outputs/apk/release/`. Use the release build on real hardware, as debug is slower. Local builds are signed with your debug key, so uninstall a released version before installing your own.
+
+### Releases
+
+GitHub Actions tests and builds every push to `main`. Pushing a tag that matches `versionName` (such as `v1.0.0`) also publishes a signed APK. Raise `versionCode` each time. It needs two repository secrets: `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` (key alias `kino`).
