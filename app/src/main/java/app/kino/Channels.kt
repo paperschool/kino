@@ -36,7 +36,10 @@ object Channels {
         Channel(45, "Cyberpunk", "movie", picks = Picks.CYBERPUNK) +
         Channel(46, "Period", "movie", picks = Picks.PERIOD) +
         Channel(47, "Bad Movies", "movie", minRating = 1f, picks = Picks.BAD_MOVIES) +
-        listOf(1970, 1980, 1990, 2000, 2010).map { y -> // the catalogue lists each year as a genre
+        Channel(48, "Dystopia", "movie", picks = Picks.DYSTOPIA) +
+        Channel(49, "Feel Good", "movie", picks = Picks.FEEL_GOOD) +
+        Channel(50, "Ghibli", "movie", picks = Picks.GHIBLI) +
+        listOf(1970, 1980, 1990, 2000, 2010, 2020).map { y -> // the catalogue lists each year as a genre
             Channel(y - 1900, if (y < 2000) "${y - 1900}s" else "${y}s", "movie", (y..y + 9).map { "$it" }, minRating = 6f)
         } +
         listOf("Action", "Comedy", "Drama", "Crime", "Sci-Fi", "Mystery", "Animation", "Family", "Documentary", "Reality-TV")
@@ -79,11 +82,13 @@ object Channels {
             ch.picks.ifEmpty { ch.search.flatMap { cat.addon.metas(cat, search = it) }.map { it.optString("id") }.distinct().take(45) }
                 .mapNotNull { id -> runCatching { show(cat.addon.rawMeta(ch.type, id), ch, before) }.getOrNull() }
         } else {
-            val cat = catalogs.first { (it.browse || it.needsGenre) && it.genres.containsAll(ch.genres) }
+            val cat = catalogs.first { (it.browse || it.needsGenre) && ch.genres.first() in it.genres }
             val pages = if (ch.type == "movie") listOf(0, 50, 100) else listOf(0, 50)
+            val decade = ch.genres.size == 10
+            val settled = Instant.ofEpochMilli(day - 120 * DAY).toString() // newer films may only exist as cinema recordings
             // Trimmed page by page: a decade is 1500 titles. Years come in no useful order, so the best known are kept.
-            ch.genres.flatMap { g -> pages.flatMap { p -> cat.addon.metas(cat, genre = g, skip = p).mapNotNull { m -> show(m, ch, before)?.let { it to m.optDouble("popularity", 0.0) } } } }
-                .distinctBy { it.first.item.id }.let { all -> if (ch.genres.size < 10) all else all.sortedByDescending { it.second }.take(150) }.map { it.first }
+            ch.genres.filter { it in cat.genres }.flatMap { g -> pages.flatMap { p -> cat.addon.metas(cat, genre = g, skip = p).filter { !decade || it.optString("released") < settled }.mapNotNull { m -> show(m, ch, before)?.let { it to m.optDouble("popularity", 0.0) } } } }
+                .distinctBy { it.first.item.id }.let { all -> if (!decade) all else all.sortedByDescending { it.second }.take(150) }.map { it.first }
         }
         return shows.ifEmpty { throw java.io.IOException("Nothing to show") }
     }

@@ -95,5 +95,42 @@ object Picks {
         tt0112175 Spider-Man: The Animated Series
     """)
 
+    val DYSTOPIA = ids("""
+        tt0206634 Children of Men, tt0087803 1984, tt0088846 Brazil, tt0060390 Fahrenheit 451, tt0066921 A Clockwork Orange, tt0066434 THX 1138,
+        tt0074812 Logan's Run, tt0070723 Soylent Green, tt0017136 Metropolis, tt0063442 Planet of the Apes, tt1318514 Rise of the Planet of the Apes,
+        tt2103281 Dawn of the Planet of the Apes, tt3450958 War for the Planet of the Apes, tt0079501 Mad Max, tt0082694 The Road Warrior,
+        tt0089530 Mad Max Beyond Thunderdome, tt1392190 Mad Max: Fury Road, tt12037194 Furiosa: A Mad Max Saga, tt1392170 The Hunger Games,
+        tt1951264 The Hunger Games: Catching Fire, tt1951265 The Hunger Games: Mockingjay - Part 1, tt1951266 The Hunger Games: Mockingjay - Part 2,
+        tt0266308 Battle Royale, tt0434409 V for Vendetta, tt0238380 Equilibrium, tt1706620 Snowpiercer, tt0898367 The Road,
+        tt1037705 The Book of Eli, tt0114746 12 Monkeys, tt0082340 Escape from New York, tt0093894 The Running Man, tt0073631 Rollerball,
+        tt0096256 They Live, tt0119177 Gattaca, tt0399201 The Island, tt1334260 Never Let Me Go, tt3464902 The Lobster, tt1136608 District 9,
+        tt1637688 In Time, tt1840309 Divergent, tt1790864 The Maze Runner, tt0435651 The Giver, tt0106697 Demolition Man, tt0387808 Idiocracy,
+        tt0910970 WALL·E, tt0101700 Delicatessen, tt0072730 A Boy and His Dog, tt0099731 The Handmaid's Tale, tt0114898 Waterworld,
+        tt2184339 The Purge, tt0462335 High-Rise, tt1483013 Oblivion, tt17279496 Civil War, tt8228288 The Platform
+    """)
+
+    val FEEL_GOOD = ids("""
+        tt1109624 Paddington, tt4468740 Paddington 2, tt0211915 Amélie, tt0449059 Little Miss Sunshine, tt1675434 The Intouchables,
+        tt0109830 Forrest Gump, tt0332379 School of Rock, tt2883512 Chef, tt3544112 Sing Street, tt1980929 Begin Again, tt0249462 Billy Elliot,
+        tt0119164 The Full Monty, tt0286499 Bend It Like Beckham, tt0107048 Groundhog Day, tt0091042 Ferris Bueller's Day Off,
+        tt0093779 The Princess Bride, tt0094737 Big, tt0088763 Back to the Future, tt0795421 Mamma Mia!, tt0045152 Singin' in the Rain,
+        tt0059742 The Sound of Music, tt0038650 It's a Wonderful Life, tt0107614 Mrs. Doubtfire, tt0105417 Sister Act, tt0106611 Cool Runnings,
+        tt0112431 Babe, tt0117008 Matilda, tt0359950 The Secret Life of Walter Mitty, tt1135503 Julie & Julia,
+        tt1412386 The Best Exotic Marigold Hotel, tt4698684 Hunt for the Wilderpeople, tt2278388 The Grand Budapest Hotel, tt1083452 Eddie the Eagle,
+        tt8079248 Yesterday, tt0250494 Legally Blonde, tt0112697 Clueless, tt0458352 The Devil Wears Prada, tt0461770 Enchanted, tt0427327 Hairspray,
+        tt0119217 Good Will Hunting, tt0097165 Dead Poets Society, tt4364194 The Peanut Butter Falcon, tt10366460 CODA, tt6966692 Green Book,
+        tt1049413 Up, tt0382932 Ratatouille, tt0114709 Toy Story, tt2194499 About Time, tt5151570 Mrs. Harris Goes to Paris, tt0118826 The Castle,
+        tt0085859 Local Hero, tt0105488 Strictly Ballroom, tt1485796 The Greatest Showman, tt6166392 Wonka, tt1389137 We Bought a Zoo
+    """)
+
+    val GHIBLI = ids("""
+        tt0087544 Nausicaä of the Valley of the Wind, tt0092067 Castle in the Sky, tt0095327 Grave of the Fireflies, tt0096283 My Neighbor Totoro,
+        tt0097814 Kiki's Delivery Service, tt0102587 Only Yesterday, tt0104652 Porco Rosso, tt0108432 Ocean Waves, tt0110008 Pom Poko,
+        tt0113824 Whisper of the Heart, tt0119698 Princess Mononoke, tt0206013 My Neighbors the Yamadas, tt0245429 Spirited Away,
+        tt0347618 The Cat Returns, tt0347149 Howl's Moving Castle, tt0495596 Tales from Earthsea, tt0876563 Ponyo,
+        tt1568921 The Secret World of Arrietty, tt1798188 From Up on Poppy Hill, tt2013293 The Wind Rises, tt2576852 The Tale of the Princess Kaguya,
+        tt3398268 When Marnie Was There, tt3666024 The Red Turtle, tt12441478 Earwig and the Witch, tt6587046 The Boy and the Heron
+    """)
+
     private fun ids(s: String) = Regex("""\btt\d+""").findAll(s).map { it.value }.toList()
 }

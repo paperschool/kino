@@ -16,7 +16,9 @@ enum class Effect(val label: String) { ROLL("Rolling tape noise, now and then"),
  * Old-TV looks laid over a playing channel. These only cover the picture and never change it: running the video itself
  * through a shader would take it off the projector's fast path.
  */
-class EffectsView(c: Context, private val on: Set<Effect>) : View(c) {
+class EffectsView(c: Context, on: Set<Effect>) : View(c) {
+    var on = on
+        set(v) { field = v; invalidate() }
     private val noise = noisePaint()
     private val offset = Matrix()
     private val pixels = Paint()

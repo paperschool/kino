@@ -2,6 +2,12 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.6.0
+
+### Added
+- **Four new film channels:** Dystopia, Feel Good, Ghibli and the 2020s. The 2020s skips films from the last four months, as those are often only out as cinema recordings.
+- **Effects button** in the player on channels: switches the old TV effects off or back on without leaving the channel.
+
 ## 1.5.0
 
 ### Added

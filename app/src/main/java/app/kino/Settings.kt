@@ -40,6 +40,13 @@ class Settings(c: Context) {
         get() = prefs.getStringSet("effects", null)?.let { on -> Effect.entries.filter { it.name in on }.toSet() } ?: Effect.entries.toSet()
         set(v) = prefs.edit().putStringSet("effects", v.map { it.name }.toSet()).apply()
 
+    /** Everything off, or back to what was on before. */
+    fun toggleEffects() {
+        val now = effects
+        if (now.isNotEmpty()) prefs.edit().putStringSet("effectsBefore", now.map { it.name }.toSet()).apply()
+        effects = if (now.isNotEmpty()) emptySet() else prefs.getStringSet("effectsBefore", null)?.let { b -> Effect.entries.filter { it.name in b }.toSet() } ?: Effect.entries.toSet()
+    }
+
     var sort: Sort
         get() = Sort.valueOf(prefs.getString("sort", null) ?: Sort.BEST.name)
         set(v) = prefs.edit().putString("sort", v.name).apply()

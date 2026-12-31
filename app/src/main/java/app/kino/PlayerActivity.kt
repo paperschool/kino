@@ -102,6 +102,12 @@ class PlayerActivity : Activity() {
             bar.addView(button("← Back") { finish() }, 0)
             bar.addView(button("Start over") { startOver() }, 1)
             bar.addView(button("CC") { subtitleMenu() }, 2)
+            if (channel != null) {
+                fun label() = if (settings.effects.isEmpty()) "Effects off" else "Effects on"
+                lateinit var toggle: TextView
+                toggle = button(label()) { settings.toggleEffects(); effects.on = settings.effects; toggle.text = label() }
+                bar.addView(toggle, 3)
+            }
         }
         status = text(13f, "Starting", dim = true).mono().apply { gravity = Gravity.CENTER }
         spinner = ProgressBar(this)
