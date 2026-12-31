@@ -33,7 +33,7 @@ It ships with two addons: Cinemeta (catalogue) and OpenSubtitles v3 (subtitles).
 | Video | whatever the device decodes in hardware (H.264, HEVC, AV1 and VP9 on the Capsule 3) |
 | Audio | device decoders, then FFmpeg for AC3, E-AC3 and DTS |
 
-Measured on the projector: opens in about 0.5 s, uses about 60 MB browsing and 117 MB playing 1080p H.264. Playback longer than a few minutes hasn't been formally tested yet.
+Measured on the projector: opens in about 0.5 s, starts a well-seeded torrent in about 14 s, uses about 60 MB browsing and 117 MB playing 1080p H.264. Playback longer than a few minutes hasn't been formally tested yet.
 
 ## Install
 

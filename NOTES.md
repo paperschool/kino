@@ -18,7 +18,10 @@ Standalone Stremio-addon player for the Anker Capsule 3. One APK, no Mac or serv
 
 ## Findings
 - libtorrent 2.1.0-39 ignores its sequential flag here, so `Torrent.kt` sets piece priorities itself
-  (nearest 8MB, then 24MB, then 64MB).
+  (nearest 1MB, then 8MB, 24MB, 64MB).
+- Slow starts came from peers spreading over too wide a top tier, and from single slow peers holding the next piece.
+  Projector, 4 alternating runs each, same film: 22.3s before, 14.0s after (worst 39s -> 15s). MP4s also need their
+  index read first (about 4MB for the test film), then a second jump when resuming.
 - The Capsule 3 runs Android 14 with a 32-bit system. Its load average sits near 60 because vendor driver threads
   wait in D state; the CPU is mostly idle.
 - Projector: hardware H.264, ~0 dropped frames in the first minute, a third of one core, 117MB.
