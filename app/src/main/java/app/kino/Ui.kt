@@ -6,6 +6,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.ColorMatrix
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -71,7 +74,7 @@ fun Activity.gridBackground() {
     val tile = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
     Canvas(tile).apply {
         drawColor(getColor(R.color.ink))
-        val p = android.graphics.Paint().apply { color = 0xFF14181B.toInt() }
+        val p = Paint().apply { color = 0xFF14181B.toInt() }
         drawRect(0f, 0f, size.toFloat(), 1f, p)
         drawRect(0f, 0f, 1f, size.toFloat(), p)
     }
@@ -84,22 +87,32 @@ fun Activity.menu(title: String, entries: List<Pair<String, () -> Unit>>) {
         .show().listView.setSelector(R.drawable.selected)
 }
 
+/** The muted copy is made once at load: recolouring on every frame made scrolling slower on the projector. */
+class Poster(val colour: Bitmap) {
+    val muted: Bitmap = Bitmap.createBitmap(colour.width, colour.height, Bitmap.Config.RGB_565).also { Canvas(it).drawBitmap(colour, 0f, 0f, MUTE) }
+
+    private companion object { val MUTE = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.45f) }) } }
+}
+
 object Images {
     private val pool = Executors.newFixedThreadPool(2)
-    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    private val cache = object : LruCache<String, Poster>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Poster) = value.colour.byteCount + value.muted.byteCount
     }
 
-    fun into(view: ImageView, url: String) {
+    fun into(view: ImageView, url: String) = load(view, url) { view.setImageBitmap(it?.colour) }
+
+    /** Calls [show] at once with the cached poster or null, then again when it has loaded. */
+    fun load(view: ImageView, url: String, show: (Poster?) -> Unit) {
         view.tag = url
         val hit = if (url.isEmpty()) null else cache.get(url)
-        view.setImageBitmap(hit)
+        show(hit)
         if (hit != null || url.isEmpty()) return
         pool.execute {
             if (view.tag != url) return@execute // recycled while queued
-            val bmp = runCatching { decode(url, view.context.dp(106)) }.getOrNull() ?: return@execute
-            cache.put(url, bmp)
-            main.post { if (view.tag == url) view.setImageBitmap(bmp) }
+            val poster = runCatching { decode(url, view.context.dp(106))?.let(::Poster) }.getOrNull() ?: return@execute
+            cache.put(url, poster)
+            main.post { if (view.tag == url) show(poster) }
         }
     }
 

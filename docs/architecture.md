@@ -129,6 +129,6 @@ GitHub Actions tests and builds every push to `main`. Pushing a version tag also
 2. Add a section for the version to [CHANGELOG.md](../CHANGELOG.md). It becomes the release notes, and the release fails without it.
 3. Commit, then push a tag that matches `versionName`, such as `v1.1.0`.
 
-Installed copies find the new release through GitHub's public API (`Updates.kt`).
+Installed copies find the new release through GitHub's latest-release link (`Updates.kt`), which relies on the APK being named `kino-<tag>.apk`.
 
  It needs two repository secrets: `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` (key alias `kino`).

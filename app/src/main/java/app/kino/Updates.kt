@@ -9,22 +9,29 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
-import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 
 class Update(val version: String, val url: String)
 
 /** Updates from this project's GitHub releases. Android only accepts an APK signed with the same key. */
 object Updates {
-    private const val LATEST = "https://api.github.com/repos/paperschool/kino/releases/latest"
+    private const val RELEASES = "https://github.com/paperschool/kino/releases"
+    // Redirects to the newest tag. GitHub's API would do, but allows only 60 requests an hour per connection.
+    private const val LATEST = "$RELEASES/latest"
     private const val ACTION = "app.kino.INSTALL_STATUS"
 
     /** The latest release if it is newer than this app. Call off the main thread. */
     fun check(): Update? {
-        val release = JSONObject(httpGet(LATEST))
-        val version = release.getString("tag_name").removePrefix("v")
-        val apk = release.getJSONArray("assets").objects().firstOrNull { it.getString("name").endsWith(".apk") } ?: return null
-        return if (isNewer(version, BuildConfig.VERSION_NAME)) Update(version, apk.getString("browser_download_url")) else null
+        val c = URL(LATEST).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 10_000
+        c.instanceFollowRedirects = false
+        val tag = try { c.getHeaderField("Location")?.substringAfter("/tag/", "") } finally { c.disconnect() }
+        if (tag.isNullOrEmpty()) throw IOException("No release found")
+        val version = tag.removePrefix("v")
+        return if (isNewer(version, BuildConfig.VERSION_NAME)) Update(version, "$RELEASES/download/$tag/kino-$tag.apk") else null
     }
 
     /** Streams the APK into an install session; Android then asks the user to confirm. Call off the main thread. */

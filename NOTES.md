@@ -26,6 +26,7 @@ Standalone Stremio-addon player for the Anker Capsule 3. One APK, no Mac or serv
   wait in D state; the CPU is mostly idle.
 - Projector: hardware H.264, ~0 dropped frames in the first minute, a third of one core, 117MB.
 - Scrolling: 2-3% late frames. Compiling ahead of time (`cmd package compile -m speed`) made no difference.
+- A colour filter on every poster made the slowest 10% of frames ~37ms instead of ~26ms, so the muted copy is made once at load.
 - Still untested: 20+ minute sessions, subtitle tracks inside the video.
 
 - Cinemeta's "Featured" is not sorted by score, so "Top rated" ranks ~200 popular titles by IMDb rating.

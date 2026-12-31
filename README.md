@@ -32,7 +32,7 @@ Built for and tested on the **Nebula Capsule 3** (model D2425, Android 14). It s
 |---|---|
 | Opens in | about 0.5 s |
 | Starts a well-seeded torrent in | about 14 s |
-| Memory | about 60 MB browsing, 117 MB playing 1080p |
+| Memory | 60 to 110 MB browsing, about 120 MB playing 1080p |
 | Video | H.264, HEVC, AV1 and VP9 decoders in hardware (only H.264 tested so far) |
 | Audio | includes AC3, E-AC3 and DTS |
 

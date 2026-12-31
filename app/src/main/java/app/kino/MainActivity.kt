@@ -4,8 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.os.Bundle
 import android.text.InputType
 import android.text.SpannableStringBuilder
@@ -247,9 +245,6 @@ class MainActivity : Activity() {
 
 private const val CARD = 114
 
-/** Posters are muted until selected. */
-private val MUTED = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.45f) })
-
 /** Muted clip colours, one per row. */
 private val CLIPS = intArrayOf(R.color.accent, R.color.amber, R.color.sage, R.color.green, R.color.rose, R.color.dim)
 
@@ -320,7 +315,15 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
 
     init { setHasStableIds(true) } // by position, so focus survives loading
 
-    class Card(v: LinearLayout, val image: ImageView, val name: TextView, val meta: TextView, val progress: View) : RecyclerView.ViewHolder(v)
+    class Card(v: LinearLayout, val image: ImageView, val name: TextView, val meta: TextView, val progress: View) : RecyclerView.ViewHolder(v) {
+        var poster: Poster? = null
+            set(p) { field = p; draw() }
+
+        init { v.setOnFocusChangeListener { _, _ -> draw() } }
+
+        /** Muted until selected. */
+        private fun draw() = image.setImageBitmap(if (itemView.isFocused) poster?.colour else poster?.muted)
+    }
 
     fun set(l: List<Item>?) { items = l; notifyDataSetChanged() }
     override fun getItemCount() = items?.size ?: 9
@@ -328,7 +331,7 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
 
     override fun onCreateViewHolder(p: ViewGroup, t: Int): Card {
         val c = p.context
-        val image = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(c.getColor(R.color.panel)); colorFilter = MUTED }
+        val image = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(c.getColor(R.color.panel)) }
         val progress = View(c).apply { setBackgroundColor(c.getColor(R.color.accent)); pivotX = 0f }
         val name = c.text(12f).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; isDuplicateParentStateEnabled = true }
         val meta = c.text(10f, dim = true).mono().apply { isSingleLine = true; isDuplicateParentStateEnabled = true }
@@ -338,7 +341,6 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
             setBackgroundResource(R.drawable.focus)
             setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(3))
             layoutParams = ViewGroup.LayoutParams(c.dp(CARD), WRAP_CONTENT)
-            setOnFocusChangeListener { _, focused -> image.colorFilter = if (focused) null else MUTED }
             addView(FrameLayout(c).apply {
                 addView(image)
                 addView(progress, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(3), Gravity.BOTTOM))
@@ -359,7 +361,7 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
             else -> listOf(item.year, item.rating).filter { it.isNotEmpty() }.joinToString("  ")
         }
         h.progress.scaleX = item?.progress ?: 0f
-        Images.into(h.image, item?.poster ?: "")
+        Images.load(h.image, item?.poster ?: "") { h.poster = it }
         h.itemView.setOnClickListener { v -> item?.let { v.context.open(DetailActivity::class.java, it) } }
     }
 }
