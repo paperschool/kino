@@ -26,11 +26,8 @@ class VhsView(c: Context) : View(c) {
     var picture: Bitmap? = null
     private var clearing = 0L
     private val grain = Matrix()
-    private val noise = Paint().apply {
-        val r = Random(1)
-        val tile = Bitmap.createBitmap(IntArray(TILE * TILE) { val v = r.nextInt(256); (r.nextInt(120) shl 24) or (v shl 16) or (v shl 8) or v }, TILE, TILE, Bitmap.Config.ARGB_8888)
-        shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-    }
+    private val noise = noisePaint()
+    private val again = Runnable { invalidate() }
     private val still = Paint(Paint.FILTER_BITMAP_FLAG)
     private val lines = Paint().apply {
         val tile = Bitmap.createBitmap(intArrayOf(0x66000000, 0x66000000, 0, 0), 1, 4, Bitmap.Config.ARGB_8888)
@@ -52,8 +49,7 @@ class VhsView(c: Context) : View(c) {
         g.drawColor(((left * left * 255).toInt() shl 24) or 0x0B0D12)
         val m = context.dp(48).toFloat()
         picture?.let { g.still(it, m, h - m - context.dp(58), left) }
-        // The same tile at a new offset each frame reads as fresh static.
-        grain.setTranslate(Random.nextInt(TILE).toFloat(), Random.nextInt(TILE).toFloat())
+        grain.setTranslate(Random.nextInt(256).toFloat(), Random.nextInt(256).toFloat())
         noise.shader.setLocalMatrix(grain)
         noise.alpha = (left * 110).toInt()
         g.drawRect(0f, 0f, w.toFloat(), h.toFloat(), noise)
@@ -69,7 +65,8 @@ class VhsView(c: Context) : View(c) {
         g.split(note, m, h - m + context.dp(20), 13, left)
         if (waiting) g.split("Up to a minute is normal", m, m + context.dp(50), 13, left)
         if (waiting && now / 900 % 2 == 0L) g.split("TUNING", w - m - context.dp(96), m + context.dp(22), 22, left)
-        postInvalidateDelayed(80)
+        removeCallbacks(again) // or every start() would speed the static up
+        postDelayed(again, 80)
     }
 
     /** Drawn under the static so it looks like part of the tape. */
@@ -91,6 +88,4 @@ class VhsView(c: Context) : View(c) {
             drawText(s, x + dx, y, text)
         }
     }
-
-    private companion object { const val TILE = 256 }
 }

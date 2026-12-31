@@ -2,6 +2,15 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.5.0
+
+### Added
+- **13 new channels:** Rom-Com, Whodunnit, Heist, Kung Fu, Cyberpunk, Period, Bad Movies, the 70s, 80s, 90s, 2000s and 2010s, and Saturday AM cartoons on the TV side.
+- **Old TV effects on channels:** a roll of tape noise now and then, RGB pixels and noise over the picture. Turn each one off in **Settings → Channel postprocessing**. Films and episodes you pick yourself are never touched.
+
+### Fixed
+- The tuning static could speed up the longer a channel took to tune in.
+
 ## 1.4.0
 
 ### Added

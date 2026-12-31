@@ -63,6 +63,7 @@ class PlayerActivity : Activity() {
     // Channel mode only, apart from candidates, offered, tuning, generation and giveUp.
     private var channel: Channel? = null
     private lateinit var vhs: VhsView
+    private lateinit var effects: EffectsView
     private var programmes: List<Programme> = emptyList()
     private var on: Programme? = null
     private var candidates = ArrayDeque<Stream>()
@@ -114,6 +115,8 @@ class PlayerActivity : Activity() {
             addView(heading)
             addView(status)
         }
+        effects = EffectsView(this, settings.effects)
+        view.overlayFrameLayout!!.addView(effects) // over the picture, under the controls
         setContentView(FrameLayout(this).apply {
             addView(view)
             // Above centre, so it never covers the play button.
@@ -184,6 +187,7 @@ class PlayerActivity : Activity() {
         vhs.waiting = true
         if (title.isEmpty()) vhs.picture = null
         vhs.start()
+        effects.visibility = View.GONE
         view.hideController()
         return ++generation
     }
@@ -362,7 +366,7 @@ class PlayerActivity : Activity() {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_BUFFERING) { waitStarted = System.currentTimeMillis(); waitBytes = torrent?.downloaded() ?: 0; percent = 0 }
                 if (state == Player.STATE_READY) Log.i(TAG, "ready after ${System.currentTimeMillis() - waitStarted}ms")
-                if (state == Player.STATE_READY && tuning) { tuning = false; misses = 0; main.removeCallbacks(giveUp); vhs.clear() }
+                if (state == Player.STATE_READY && tuning) { tuning = false; misses = 0; main.removeCallbacks(giveUp); vhs.clear(); if (channel != null) effects.start() }
                 if (state == Player.STATE_ENDED) { if (channel == null) finish() else main.post { rollOn(join = false) } }
             }
         })

@@ -57,6 +57,15 @@ class ChannelsTest {
         assertNull(show(series(""), ch, "2026-12-31T04:00:00Z"))
     }
 
+    @Test fun channelNumbersAreUnique() = assertEquals(Channels.ALL.size, Channels.ALL.map { it.number }.toSet().size)
+
+    @Test fun mixNeedsEveryGenre() {
+        fun film(vararg genres: String) = JSONObject("""{"id":"tt1","name":"F","runtime":"90 min","imdbRating":"7","genres":["${genres.joinToString("\",\"")}"]}""")
+        val ch = Channel(1, "Rom-Com", "movie", listOf("Romance", "Comedy"), mix = true)
+        assertNotNull(show(film("Comedy", "Drama", "Romance"), ch, ""))
+        assertNull(show(film("Comedy", "Drama"), ch, ""))
+    }
+
     @Test fun picksAWatchableStream() {
         fun s(label: String, seeds: Int, gb: Double) = Stream(label, null, label, -1, emptyList(), emptyMap(), (gb * 1e9).toLong(), seeds)
         val best = forChannel(listOf(s("Film HDCAM 1080p", 900, 1.0), s("Film 1080p \uD83C\uDDEB\uD83C\uDDF7", 500, 2.0), s("Film 1080p big", 80, 9.0),

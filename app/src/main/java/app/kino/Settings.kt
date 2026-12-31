@@ -35,6 +35,11 @@ class Settings(c: Context) {
         get() = prefs.getString("channelSeed", null) ?: "kino"
         set(v) = prefs.edit().putString("channelSeed", v.trim().lowercase(Locale.ROOT).ifEmpty { "kino" }).apply()
 
+    /** Drawn over channels while they play. */
+    var effects: Set<Effect>
+        get() = prefs.getStringSet("effects", null)?.let { on -> Effect.entries.filter { it.name in on }.toSet() } ?: Effect.entries.toSet()
+        set(v) = prefs.edit().putStringSet("effects", v.map { it.name }.toSet()).apply()
+
     var sort: Sort
         get() = Sort.valueOf(prefs.getString("sort", null) ?: Sort.BEST.name)
         set(v) = prefs.edit().putString("sort", v.name).apply()

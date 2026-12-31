@@ -55,7 +55,7 @@ sequenceDiagram
 
 There is no broadcast and no server: each device works out the same guide by itself.
 
-- **Pool:** each channel draws on up to a few hundred rated titles from the catalogue addon. It's fetched once a day and kept on disk.
+- **Pool:** each channel draws on up to a few hundred rated titles from the catalogue addon. It's fetched once a day and kept on disk. Most channels are a genre or a mix of them, Christmas is a title search, decades keep the 150 best-known films of their years, and moods with no genre, such as Cyberpunk, are hand-picked lists in `Picks.kt`.
 - **Schedule:** the day starts at 04:00 UTC and is filled back to back using each title's listed length. Every slot goes to the title with the lowest hash of seed, channel, day and slot, so a title joining or leaving the pool changes few slots.
 - **Tuning in:** the player picks a well-seeded stream and starts at the current time minus the programme's start. A stream that fails or takes over 40 seconds is replaced by the next best, then by the next programme.
 
@@ -104,7 +104,9 @@ Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
 | `Addons.kt` | Addon protocol, parsing, stream filtering and sorting |
 | `Rows.kt` | Which rows each tab shows |
 | `Channels.kt` | Channel list, daily schedule, stream choice for channels |
+| `Picks.kt` | Titles for the hand-picked channels |
 | `Guide.kt`, `VhsView.kt` | The guide with its preview pane, and the tape effect while tuning |
+| `EffectsView.kt` | Old TV effects laid over a playing channel |
 | `MainActivity.kt` | Top bar, tabs, poster rows, settings |
 | `DetailActivity.kt` | Film/show page, episodes, stream list |
 | `PlayerActivity.kt` | Playback, subtitles, scrubbing |

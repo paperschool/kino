@@ -10,6 +10,9 @@ import java.time.Instant
 class Channel(
     val number: Int, val name: String, val type: String, val genres: List<String> = listOf(name),
     val search: List<String> = emptyList(), val minRating: Float = 5f, val without: List<String> = emptyList(),
+    /** Only titles with all of [genres], rather than any. */
+    val mix: Boolean = false,
+    val picks: List<String> = emptyList(),
 )
 class Show(val item: Item, val minutes: Int, val episodes: List<Video>)
 class Programme(val item: Item, val videoId: String, val title: String, val start: Long, val end: Long)
@@ -26,10 +29,21 @@ object Channels {
         "Family", "Fantasy", "Documentary", "War", "Western").mapIndexed { i, g -> Channel(i + 1, g, "movie") } +
         Channel(15, "Cozy", "movie", listOf("Family", "Comedy", "Romance"), minRating = 7f, without = DARK) +
         Channel(16, "Christmas", "movie", search = XMAS) +
+        Channel(41, "Rom-Com", "movie", listOf("Romance", "Comedy"), mix = true) +
+        Channel(42, "Whodunnit", "movie", picks = Picks.WHODUNNIT) +
+        Channel(43, "Heist", "movie", picks = Picks.HEIST) +
+        Channel(44, "Kung Fu", "movie", picks = Picks.KUNG_FU) +
+        Channel(45, "Cyberpunk", "movie", picks = Picks.CYBERPUNK) +
+        Channel(46, "Period", "movie", picks = Picks.PERIOD) +
+        Channel(47, "Bad Movies", "movie", minRating = 1f, picks = Picks.BAD_MOVIES) +
+        listOf(1970, 1980, 1990, 2000, 2010).map { y -> // the catalogue lists each year as a genre
+            Channel(y - 1900, if (y < 2000) "${y - 1900}s" else "${y}s", "movie", (y..y + 9).map { "$it" }, minRating = 6f)
+        } +
         listOf("Action", "Comedy", "Drama", "Crime", "Sci-Fi", "Mystery", "Animation", "Family", "Documentary", "Reality-TV")
             .mapIndexed { i, g -> Channel(i + 21, g.removeSuffix("-TV"), "series", listOf(g)) } +
         Channel(31, "Cozy", "series", listOf("Family", "Comedy", "Romance"), minRating = 7.5f, without = DARK) +
-        Channel(32, "Christmas", "series", search = listOf("christmas", "xmas")) // "santa" finds telenovelas
+        Channel(32, "Christmas", "series", search = listOf("christmas", "xmas")) + // "santa" finds telenovelas
+        Channel(33, "Saturday AM", "series", picks = Picks.CARTOONS)
 
     private val pools = HashMap<String, List<Show>>()
 
@@ -58,17 +72,20 @@ object Channels {
 
     private fun fetch(c: Context, ch: Channel, day: Long): List<Show> {
         val catalogs = Addons.all(c).flatMap { it.catalogs }.filter { it.type == ch.type }
-        val raw = if (ch.search.isNotEmpty()) {
+        val before = Instant.ofEpochMilli(day).toString()
+        val shows = if (ch.search.isNotEmpty() || ch.picks.isNotEmpty()) {
             val cat = catalogs.first { it.search }
             // Search results carry no length or rating, so each needs its own lookup.
-            ch.search.flatMap { cat.addon.metas(cat, search = it) }.distinctBy { it.optString("id") }.take(45)
-                .mapNotNull { m -> runCatching { cat.addon.rawMeta(ch.type, m.getString("id")) }.getOrNull() }
+            ch.picks.ifEmpty { ch.search.flatMap { cat.addon.metas(cat, search = it) }.map { it.optString("id") }.distinct().take(45) }
+                .mapNotNull { id -> runCatching { show(cat.addon.rawMeta(ch.type, id), ch, before) }.getOrNull() }
         } else {
-            val cat = catalogs.first { it.browse && it.genres.isNotEmpty() }
+            val cat = catalogs.first { (it.browse || it.needsGenre) && it.genres.containsAll(ch.genres) }
             val pages = if (ch.type == "movie") listOf(0, 50, 100) else listOf(0, 50)
-            ch.genres.flatMap { g -> pages.flatMap { cat.addon.metas(cat, genre = g, skip = it) } }.distinctBy { it.optString("id") }
+            // Trimmed page by page: a decade is 1500 titles. Years come in no useful order, so the best known are kept.
+            ch.genres.flatMap { g -> pages.flatMap { p -> cat.addon.metas(cat, genre = g, skip = p).mapNotNull { m -> show(m, ch, before)?.let { it to m.optDouble("popularity", 0.0) } } } }
+                .distinctBy { it.first.item.id }.let { all -> if (ch.genres.size < 10) all else all.sortedByDescending { it.second }.take(150) }.map { it.first }
         }
-        return raw.mapNotNull { show(it, ch, Instant.ofEpochMilli(day).toString()) }.ifEmpty { throw java.io.IOException("Nothing to show") }
+        return shows.ifEmpty { throw java.io.IOException("Nothing to show") }
     }
 
     private fun toJson(s: Show) = JSONObject().put("id", s.item.id).put("type", s.item.type).put("name", s.item.name).put("poster", s.item.poster)
@@ -82,7 +99,7 @@ object Channels {
 fun show(m: JSONObject, ch: Channel, before: String): Show? {
     val minutes = minutes(m.optString("runtime"))
     val genres = (m.optJSONArray("genres") ?: m.optJSONArray("genre")).strings()
-    if ((m.optString("imdbRating").toFloatOrNull() ?: 0f) < ch.minRating || genres.any { it in ch.without }) return null
+    if ((m.optString("imdbRating").toFloatOrNull() ?: 0f) < ch.minRating || genres.any { it in ch.without } || ch.mix && !genres.containsAll(ch.genres)) return null
     if (minutes !in (if (ch.type == "movie") 40..240 else 5..120)) return null
     val episodes = if (ch.type == "movie") emptyList() else m.optJSONArray("videos").objects()
         .filter { it.optInt("season") > 0 && it.optString("released", "9") < before }

@@ -208,6 +208,7 @@ class MainActivity : Activity() {
                     menu("The same seed gives the same channels", listOf("Type a seed" to { editSeed() },
                         "Surprise me" to { s.channelSeed = (1000..999_999).random().toString(); render() }, "Default (kino)" to { s.channelSeed = "kino"; render() }))
                 },
+                tagged("${s.effects.size}", "Channel postprocessing: old TV effects") to { pickEffects { render() } },
                 tagged("${addons.size}", "Addons and lists") to { startActivity(Intent(this, AddonsActivity::class.java)) },
                 tagged("${History.all(this).size}", "Clear history") to {
                     menu("Clear history and resume points?", listOf("Cancel" to {}, "Clear" to { History.clear(this); render() }))
@@ -221,6 +222,16 @@ class MainActivity : Activity() {
         status.text = "%.1f GB free".format(filesDir.usableSpace / 1e9)
         render()
         focusFirst()
+    }
+
+    private fun pickEffects(done: () -> Unit) {
+        val all = Effect.entries
+        AlertDialog.Builder(this).setTitle("Channel postprocessing: Back to save")
+            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), BooleanArray(all.size) { all[it] in settings.effects }) { _, i, v ->
+                settings.effects = if (v) settings.effects + all[i] else settings.effects - all[i]
+            }
+            .setOnDismissListener { if (!isDestroyed) done() }
+            .show().listView.setSelector(R.color.dim) // the ticks are in the accent colour
     }
 
     private fun checkForUpdate(done: (Result<Update?>) -> Unit) = load({ Updates.check() }) { r ->
