@@ -25,6 +25,11 @@ class Settings(c: Context) {
         get() = prefs.getStringSet("homeLists", null).orEmpty()
         set(v) = prefs.edit().putStringSet("homeLists", v).apply()
 
+    /** Decides what every channel shows. The same seed gives the same guide on another device. */
+    var channelSeed: String
+        get() = prefs.getString("channelSeed", null) ?: "kino"
+        set(v) = prefs.edit().putString("channelSeed", v.trim().lowercase(Locale.ROOT).ifEmpty { "kino" }).apply()
+
     var sort: Sort
         get() = Sort.valueOf(prefs.getString("sort", null) ?: Sort.BEST.name)
         set(v) = prefs.edit().putString("sort", v.name).apply()

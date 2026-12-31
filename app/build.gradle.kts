@@ -10,8 +10,8 @@ android {
         applicationId = "app.kino"
         minSdk = 28
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
         // The commit this was built from; "-dirty" means with uncommitted changes.
         val hash = providers.exec { commandLine("git", "describe", "--always", "--dirty", "--exclude=*") }.standardOutput.asText.get().trim()
         buildConfigField("String", "GIT_HASH", "\"$hash\"")

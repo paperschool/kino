@@ -155,6 +155,12 @@ class Torrent(private val hash: String, private val fileIdx: Int, private val tr
         return "${s.numPeers()} peers  ·  %.1f MB/s".format(s.downloadRate() / 1e6)
     }
 
+    fun downloaded() = handle?.takeIf { !closed && it.isValid }?.status()?.totalPayloadDownload() ?: 0L
+
+    /** How far a wait has got; [since] is what [downloaded] said when it began. */
+    fun percent(since: Long, bufferedMs: Long, neededMs: Int) =
+        startPercent(file != null, handle?.takeIf { !closed && it.isValid }?.status()?.numPeers() ?: 0, downloaded() - since, bufferedMs, neededMs)
+
     fun step() = when {
         file != null -> "Buffering"
         (handle?.takeIf { !closed && it.isValid }?.status()?.numPeers() ?: 0) == 0 -> "Finding peers"
@@ -184,6 +190,13 @@ class Torrent(private val hash: String, private val fileIdx: Int, private val tr
             "udp://exodus.desync.com:6969/announce",
         )
     }
+}
+
+/** Finding peers is the first 10%, fetching data up to 70% (a film needs about 8MB before it can play), buffered video the rest. */
+fun startPercent(hasInfo: Boolean, peers: Int, bytes: Long, bufferedMs: Long, neededMs: Int): Int = when {
+    !hasInfo -> (peers * 2).coerceAtMost(10)
+    bufferedMs <= 0 -> 10 + (bytes.coerceIn(0, 8_000_000) * 60 / 8_000_000).toInt()
+    else -> 70 + (bufferedMs * 30 / neededMs).coerceAtMost(29).toInt()
 }
 
 /** Feeds the player straight from the partly downloaded file, with no local HTTP server. */

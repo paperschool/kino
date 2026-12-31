@@ -38,7 +38,7 @@ fun <T> Activity.load(work: () -> T, done: (Result<T>) -> Unit) {
     }
 }
 
-private val CONDENSED: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+val CONDENSED: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 

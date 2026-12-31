@@ -27,7 +27,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 enum class Tab(val label: String, val icon: Int) {
     HOME("Home", R.drawable.ic_home), SEARCH("Search", R.drawable.ic_search), FILM("Film", R.drawable.ic_film), TV("TV", R.drawable.ic_tv),
-    HISTORY("History", R.drawable.ic_history), SETTINGS("Settings", R.drawable.ic_settings),
+    CHANNELS("Channels", R.drawable.ic_channels), HISTORY("History", R.drawable.ic_history), SETTINGS("Settings", R.drawable.ic_settings),
 }
 
 class MainActivity : Activity() {
@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private var tab = Tab.HOME
     private var addons: List<Addon> = emptyList()
     private var update: Update? = null
+    private lateinit var guide: LinearLayout
+    private var guideType = "movie"
     /** Loaded rows per tab, so switching back is instant. */
     private val cache = HashMap<Tab, List<Row>>()
 
@@ -57,7 +59,7 @@ class MainActivity : Activity() {
                 setPadding(dp(14), 0, dp(14), 0)
             }
         }
-        status = text(12f, dim = true).caps()
+        status = text(12f, dim = true).caps().apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(12), 0, 0, 0) }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(getColor(R.color.panel))
@@ -87,6 +89,12 @@ class MainActivity : Activity() {
                 true
             }
         }
+        // Film/TV switch, with the guide's clock line behind it.
+        guide = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            listOf("movie" to "Film", "series" to "TV").forEach { (type, label) -> addView(button(label) { guideType = type; showChannels() }) }
+        }
+        val guideBar = FrameLayout(this).apply { addView(GuideRow(context)); addView(guide) }
         list = RecyclerView(this).apply {
             itemAnimator = null
             clipToPadding = false
@@ -97,6 +105,7 @@ class MainActivity : Activity() {
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
             addView(View(context).apply { setBackgroundColor(getColor(R.color.line)) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
             addView(search, LinearLayout.LayoutParams(dp(360), WRAP_CONTENT).apply { marginStart = dp(24); topMargin = dp(8) })
+            addView(guideBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply { marginStart = dp(24); marginEnd = dp(24); topMargin = dp(8) })
             addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
         checkForUpdate { if (update != null && tab == Tab.HOME) status.text = "Update available" }
@@ -119,6 +128,7 @@ class MainActivity : Activity() {
         tab = t
         tabs.forEach { (k, v) -> v.isActivated = k == t }
         search.visibility = if (t == Tab.SEARCH) View.VISIBLE else View.GONE
+        (guide.parent as View).visibility = if (t == Tab.CHANNELS) View.VISIBLE else View.GONE
         status.text = if (update != null && t == Tab.HOME) "Update available" else ""
         when (t) {
             Tab.HOME -> {
@@ -131,6 +141,7 @@ class MainActivity : Activity() {
             Tab.FILM -> showRows(cache.getOrPut(t) { typeRows(addons, "movie") })
             Tab.TV -> showRows(cache.getOrPut(t) { typeRows(addons, "series") })
             Tab.SEARCH -> { showRows(cache[t].orEmpty()); if (cache[t] == null) search.requestFocus() }
+            Tab.CHANNELS -> showChannels()
             Tab.HISTORY -> showHistory()
             Tab.SETTINGS -> showSettings()
         }
@@ -143,6 +154,22 @@ class MainActivity : Activity() {
         }
         list.adapter = RowsAdapter(this, rows) { failed -> status.text = if (failed) "Connection problem" else "No match" }
         focusFirst()
+    }
+
+    private fun showChannels() {
+        listOf("movie", "series").forEachIndexed { i, type -> (guide.getChildAt(i) as TextView).text = (if (type == guideType) "■ " else "□ ") + if (i == 0) "Film" else "TV" }
+        list.layoutManager = LinearLayoutManager(this)
+        list.adapter = GuideAdapter(this, Channels.ALL.filter { it.type == guideType }) { p ->
+            status.text = p?.let { "${it.title} / ${((it.end - System.currentTimeMillis()) / MINUTE).coerceAtLeast(0)} min left" } ?: ""
+        }
+        list.setPadding(dp(24), 0, dp(24), dp(24))
+        focusFirst()
+    }
+
+    private fun editSeed() {
+        val input = EditText(this).apply { hint = settings.channelSeed; setHintTextColor(getColor(R.color.dim)); inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_DONE; setSingleLine() }
+        val dialog = AlertDialog.Builder(this).setTitle("Channel seed").setView(input).show()
+        input.setOnEditorActionListener { _, _, _ -> if (input.text.isNotBlank()) settings.channelSeed = input.text.toString(); dialog.dismiss(); showSettings(); true }
     }
 
     private fun showHistory() {
@@ -166,6 +193,10 @@ class MainActivity : Activity() {
                 },
                 tagged(onOff(s.hideUnseeded), "Hide torrents with no seeds") to { s.hideUnseeded = !s.hideUnseeded; render() },
                 tagged("${addons.flatMap { it.catalogs }.count { it.key in s.homeLists }}", "Lists on Home: IMDb, Letterboxd, streaming") to { pickHomeLists() },
+                tagged("CH", "Channel seed: ${s.channelSeed}") to {
+                    menu("The same seed gives the same channels", listOf("Type a seed" to { editSeed() },
+                        "Surprise me" to { s.channelSeed = (1000..999_999).random().toString(); render() }, "Default (kino)" to { s.channelSeed = "kino"; render() }))
+                },
                 tagged("${addons.size}", "Addons and lists") to { startActivity(Intent(this, AddonsActivity::class.java)) },
                 tagged("${History.all(this).size}", "Clear history") to {
                     menu("Clear history and resume points?", listOf("Cancel" to {}, "Clear" to { History.clear(this); render() }))

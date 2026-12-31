@@ -2,6 +2,13 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.2.0
+
+### Added
+- **Channels:** a TV guide of made-up film and TV channels, from Action to Cozy and Christmas. Pick one and join whatever is on, part-way through. The next programme follows by itself, and Up and Down change channel.
+- **Channel seed** in Settings. Devices with the same seed show the same guide.
+- Loading screens show a percentage that follows real progress.
+
 ## 1.1.1
 
 ### Fixed

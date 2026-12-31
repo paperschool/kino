@@ -76,16 +76,20 @@ class Addon(val url: String, val manifest: JSONObject) {
     private fun get(resource: String, type: String, id: String, extra: String = "") =
         JSONObject(httpGet("$base/$resource/${enc(type)}/${enc(id)}$extra.json"))
 
-    fun catalog(c: Catalog, search: String? = null, genre: String? = null, skip: Int = 0): List<Item> {
+    fun catalog(c: Catalog, search: String? = null, genre: String? = null, skip: Int = 0) = metas(c, search, genre, skip)
+        .map { Item(it.optString("id"), it.optString("type", c.type), it.optString("name"), it.optString("poster"),
+            it.optString("releaseInfo"), it.optString("imdbRating")) }
+
+    fun metas(c: Catalog, search: String? = null, genre: String? = null, skip: Int = 0): List<JSONObject> {
         val extra = listOfNotNull(search?.let { "search=${enc(it)}" }, genre?.let { "genre=${enc(it)}" }, if (skip > 0) "skip=$skip" else null)
         return get("catalog", c.type, c.id, if (extra.isEmpty()) "" else "/" + extra.joinToString("&"))
             .optJSONArray("metas").objects()
-            .map { Item(it.optString("id"), it.optString("type", c.type), it.optString("name"), it.optString("poster"),
-                it.optString("releaseInfo"), it.optString("imdbRating")) }
     }
 
+    fun rawMeta(type: String, id: String): JSONObject = get("meta", type, id).getJSONObject("meta")
+
     fun meta(type: String, id: String): Meta {
-        val m = get("meta", type, id).getJSONObject("meta")
+        val m = rawMeta(type, id)
         val videos = m.optJSONArray("videos").objects().map {
             val s = it.optInt("season")
             val e = it.optInt("episode", it.optInt("number"))

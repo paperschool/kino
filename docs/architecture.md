@@ -51,6 +51,16 @@ sequenceDiagram
     P->>T: close(), delete the video
 ```
 
+### Channels
+
+There is no broadcast and no server: each device works out the same guide by itself.
+
+- **Pool:** each channel draws on up to a few hundred rated titles from the catalogue addon. It's fetched once a day and kept on disk.
+- **Schedule:** the day starts at 04:00 UTC and is filled back to back using each title's listed length. Every slot goes to the title with the lowest hash of seed, channel, day and slot, so a title joining or leaving the pool changes few slots.
+- **Tuning in:** the player picks a well-seeded stream and starts at the current time minus the programme's start. A stream that fails or takes over 40 seconds is replaced by the next best, then by the next programme.
+
+Listed lengths are approximate, so programmes can start a little early or late. Two devices match only if they have the same seed and got the same catalogue that day. Channels aren't saved to history.
+
 ### Main types
 
 ```mermaid
@@ -93,6 +103,8 @@ Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
 |---|---|
 | `Addons.kt` | Addon protocol, parsing, stream filtering and sorting |
 | `Rows.kt` | Which rows each tab shows |
+| `Channels.kt` | Channel list, daily schedule, stream choice for channels |
+| `Guide.kt`, `VhsView.kt` | The guide, and the tape effect while tuning |
 | `MainActivity.kt` | Top bar, tabs, poster rows, settings |
 | `DetailActivity.kt` | Film/show page, episodes, stream list |
 | `PlayerActivity.kt` | Playback, subtitles, scrubbing |
