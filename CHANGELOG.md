@@ -2,6 +2,11 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.3.1
+
+### Changed
+- The guide is a timeline again, with blocks as long as the programmes. Looking ahead slides it along, for as far as the day goes.
+
 ## 1.3.0
 
 ### Added

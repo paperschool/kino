@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var addons: List<Addon> = emptyList()
     private var update: Update? = null
     private lateinit var guide: LinearLayout // the Film/TV switch above the channels
+    private lateinit var guideBar: FrameLayout // the switch, with the clock behind it
     private lateinit var preview: PreviewPane
     private var guideType = "movie"
     /** Loaded rows per tab, so switching back is instant. */
@@ -95,6 +96,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             listOf("movie" to "Film", "series" to "TV").forEach { (type, label) -> addView(button(label) { guideType = type; showChannels() }) }
         }
+        guideBar = FrameLayout(this).apply { addView(View(context)); addView(guide) }
         preview = PreviewPane(this)
         list = RecyclerView(this).apply {
             itemAnimator = null
@@ -106,7 +108,8 @@ class MainActivity : Activity() {
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
             addView(View(context).apply { setBackgroundColor(getColor(R.color.line)) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
             addView(search, LinearLayout.LayoutParams(dp(360), WRAP_CONTENT).apply { marginStart = dp(24); topMargin = dp(8) })
-            addView(guide, LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply { marginStart = dp(24); marginEnd = dp(24); topMargin = dp(8) })
+            // As wide as the channel rows, so the clock lines up with them.
+            addView(guideBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply { marginStart = dp(24); marginEnd = dp(24 + 266 + 12); topMargin = dp(8) })
             addView(LinearLayout(context).apply {
                 addView(list, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
                 addView(preview, LinearLayout.LayoutParams(dp(266), MATCH_PARENT).apply { marginEnd = dp(24); bottomMargin = dp(24) })
@@ -132,8 +135,8 @@ class MainActivity : Activity() {
         tab = t
         tabs.forEach { (k, v) -> v.isActivated = k == t }
         search.visibility = if (t == Tab.SEARCH) View.VISIBLE else View.GONE
-        guide.visibility = if (t == Tab.CHANNELS) View.VISIBLE else View.GONE
-        preview.visibility = guide.visibility
+        preview.visibility = if (t == Tab.CHANNELS) View.VISIBLE else View.GONE
+        guideBar.visibility = preview.visibility
         status.text = if (update != null && t == Tab.HOME) "Update available" else ""
         when (t) {
             Tab.HOME -> {
@@ -164,7 +167,11 @@ class MainActivity : Activity() {
     private fun showChannels() {
         listOf("movie", "series").forEachIndexed { i, type -> (guide.getChildAt(i) as TextView).text = (if (type == guideType) "■ " else "□ ") + if (i == 0) "Film" else "TV" }
         list.layoutManager = LinearLayoutManager(this)
-        list.adapter = GuideAdapter(this, Channels.ALL.filter { it.type == guideType }, guide.getChildAt(if (guideType == "movie") 0 else 1), preview::show)
+        val time = Timeline()
+        val clock = GuideRow(this, time)
+        guideBar.removeViewAt(0)
+        guideBar.addView(clock, 0)
+        list.adapter = GuideAdapter(this, Channels.ALL.filter { it.type == guideType }, time, clock, guide.getChildAt(if (guideType == "movie") 0 else 1), preview::show)
         list.setPadding(dp(24), 0, dp(12), dp(24))
         focusFirst()
     }

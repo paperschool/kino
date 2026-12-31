@@ -18,88 +18,109 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
-private const val CELLS = 4 // what is on now and the next three
+private const val HALF_HOUR = 30 * MINUTE
+private const val SPAN = 5 * HALF_HOUR
 
 private fun clock(t: Long) = DateFormat.format("HH:mm", t).toString()
 
-/** One channel: what is on now and what follows. Drawn as a single view to stay cheap. */
-class GuideRow(c: Context) : View(c) {
+/** Which stretch of time every row shows, and the moment being looked at. Both follow the clock until you look ahead. */
+class Timeline {
+    private var ahead = 0L
+    private var cursor = 0L
+    val from get() = maxOf(ahead, System.currentTimeMillis() / HALF_HOUR * HALF_HOUR)
+    val at get() = maxOf(cursor, System.currentTimeMillis())
+
+    /** Looks at [p], sliding along only if too little of it is in view. */
+    fun moveTo(p: Programme) {
+        val start = p.start / HALF_HOUR * HALF_HOUR
+        if (p.start <= System.currentTimeMillis()) { ahead = 0; cursor = 0; return }
+        cursor = p.start
+        if (p.start < from || minOf(p.end, p.start + 2 * HALF_HOUR) > from + SPAN) ahead = start
+    }
+}
+
+/** One guide line, or the clock above them when [channel] is null. Drawn as a single view to stay cheap. */
+class GuideRow(c: Context, private val time: Timeline) : View(c) {
     var channel: Channel? = null
     var programmes: List<Programme>? = null
         set(p) { field = p; invalidate() }
     var failed = false
-    /** The highlighted cell; 0 is on now. */
-    var cell = 0
-        set(v) { field = v; invalidate() }
-    private val label = c.dp(118).toFloat()
+    private val label = c.dp(126).toFloat()
     private val gap = c.dp(2).toFloat()
     private val fill = Paint()
-    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = CONDENSED }
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = c.resources.displayMetrics.scaledDensity * 13; typeface = CONDENSED }
 
-    fun upcoming(): List<Programme> {
-        val now = System.currentTimeMillis()
-        return programmes.orEmpty().filter { it.end > now }.take(CELLS)
-    }
+    /** The programme showing at the moment being looked at. */
+    fun picked() = programmes?.let { l -> l.firstOrNull { it.end > time.at } ?: l.lastOrNull() }
+
+    /** The one before or after it, not going back past what is on now. */
+    fun beside(step: Int) = programmes?.let { l -> l.getOrNull(l.indexOf(picked()) + step) }?.takeIf { it.end > System.currentTimeMillis() }
 
     override fun onFocusChanged(on: Boolean, direction: Int, from: Rect?) { super.onFocusChanged(on, direction, from); invalidate() }
 
-    private fun Canvas.write(s: String, x: Float, y: Float, width: Float, size: Int, color: Int) {
-        text.textSize = resources.displayMetrics.scaledDensity * size
+    private fun Canvas.write(s: String, x: Float, width: Float, color: Int) {
+        if (width <= 0) return
         text.color = context.getColor(color)
-        drawText(TextUtils.ellipsize(s, text, width, TextUtils.TruncateAt.END).toString(), x, height * y, text)
+        drawText(TextUtils.ellipsize(s, text, width, TextUtils.TruncateAt.END).toString(), x, height / 2f - (text.ascent() + text.descent()) / 2, text)
     }
 
     private fun Canvas.box(l: Float, r: Float, color: Int) { fill.color = context.getColor(color); drawRect(l, 0f, r, height - gap, fill) }
 
     override fun onDraw(g: Canvas) {
-        val ch = channel ?: return
+        val now = System.currentTimeMillis()
+        val from = time.from
+        fun x(t: Long) = label + (width - label) * (t - from) / SPAN
         val pad = gap * 4
-        g.box(0f, label - gap, R.color.panel)
-        g.write("%02d  %s".format(ch.number, ch.name.uppercase()), pad, 0.6f, label - pad * 2, 13, if (isFocused) R.color.accent else R.color.fore)
-        val list = upcoming()
-        if (list.isEmpty()) {
-            g.box(label, width.toFloat(), if (isFocused) R.color.line_strong else R.color.panel)
-            g.write(if (failed) "No signal" else "…", label + pad, 0.6f, width - label, 13, R.color.dim)
-        }
-        val wide = (width - label) / CELLS
-        list.forEachIndexed { i, p ->
-            val l = label + wide * i
-            val r = l + wide - gap
-            val picked = isFocused && i == cell.coerceAtMost(list.lastIndex)
-            g.box(l, r, if (picked) R.color.accent else if (i == 0) R.color.line_strong else R.color.panel)
-            g.write(if (i == 0) "NOW" else clock(p.start), l + pad, 0.38f, wide - pad * 2, 10, if (picked) R.color.ink else R.color.dim)
-            g.write(p.title, l + pad, 0.78f, wide - pad * 2, 13, if (picked) R.color.ink else if (i == 0) R.color.fore else R.color.dim)
-            if (i == 0) { // how far in
-                fill.color = context.getColor(if (picked) R.color.ink else R.color.accent)
-                g.drawRect(l, height - gap * 2, l + (r - l) * (System.currentTimeMillis() - p.start) / (p.end - p.start), height - gap, fill)
+        val ch = channel
+        if (ch == null) {
+            for (t in from until from + SPAN step HALF_HOUR) g.write(clock(t), x(t) + pad, 1e4f, R.color.dim)
+        } else {
+            g.box(0f, label - gap, R.color.panel)
+            g.write("%02d  %s".format(ch.number, ch.name.uppercase()), pad, label - pad * 2, if (isFocused) R.color.accent else R.color.fore)
+            val list = programmes
+            val picked = if (isFocused) picked() else null
+            if (list == null) {
+                g.box(label, width.toFloat(), if (isFocused) R.color.line_strong else R.color.panel)
+                g.write(if (failed) "No signal" else "…", label + pad, 1e4f, R.color.dim)
+            } else for (p in list) {
+                if (p.end <= from || p.start >= from + SPAN) continue
+                val on = now >= p.start && now < p.end
+                val l = maxOf(x(p.start), label)
+                val r = minOf(x(p.end), width.toFloat()) - gap
+                g.box(l, r, if (p === picked) R.color.accent else if (on) R.color.line_strong else R.color.panel)
+                g.write(p.title, l + pad, r - l - pad * 2, if (p === picked) R.color.ink else if (on) R.color.fore else R.color.dim)
             }
+        }
+        if (now >= from) {
+            fill.color = context.getColor(if (isFocused) R.color.fore else R.color.accent)
+            g.drawRect(x(now), 0f, x(now) + gap, height.toFloat(), fill)
         }
         postInvalidateDelayed(30_000)
     }
 }
 
 /** [above] is what Up reaches from the first row. [onPick] gets the highlighted programme, or null if there is none. */
-class GuideAdapter(private val activity: Activity, private val channels: List<Channel>, private val above: View, private val onPick: (Programme?) -> Unit) : RecyclerView.Adapter<Holder>() {
-    private var cell = 0 // kept when moving between channels
+class GuideAdapter(
+    private val activity: Activity, private val channels: List<Channel>, private val time: Timeline, private val clock: View,
+    private val above: View, private val onPick: (Programme?) -> Unit,
+) : RecyclerView.Adapter<Holder>() {
+    private lateinit var list: RecyclerView
 
     init { setHasStableIds(true) } // so focus survives a layout
 
     override fun getItemId(i: Int) = i.toLong()
-
     override fun getItemCount() = channels.size
+    override fun onAttachedToRecyclerView(v: RecyclerView) { list = v }
 
-    private fun pick(row: GuideRow) {
-        row.cell = cell
-        val list = row.upcoming()
-        onPick(list.getOrNull(cell.coerceAtMost(list.lastIndex)))
-    }
-
-    override fun onCreateViewHolder(p: ViewGroup, t: Int) = Holder(GuideRow(p.context).apply {
+    override fun onCreateViewHolder(p: ViewGroup, t: Int) = Holder(GuideRow(p.context, time).apply {
         isFocusable = true
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(42))
-        setOnFocusChangeListener { _, on -> if (on) pick(this) }
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(38))
+        setOnFocusChangeListener { _, on -> if (on) onPick(picked()) }
         // Only what is on now can be played; the rest is for looking at.
-        setOnClickListener { if (cell == 0) activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra("channel", channel!!.number)) }
+        setOnClickListener {
+            val p = picked()
+            if (p == null || p.start <= System.currentTimeMillis()) activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra("channel", channel!!.number))
+        }
     })
 
     override fun onBindViewHolder(h: Holder, i: Int) {
@@ -108,10 +129,11 @@ class GuideAdapter(private val activity: Activity, private val channels: List<Ch
         row.setOnKeyListener { _, key, e ->
             when (key) {
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (e.action == KeyEvent.ACTION_DOWN) {
-                        val last = (row.upcoming().size - 1).coerceAtLeast(0)
-                        cell = (cell.coerceAtMost(last) + if (key == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1).coerceIn(0, last)
-                        pick(row)
+                    if (e.action == KeyEvent.ACTION_DOWN) row.beside(if (key == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)?.let { p ->
+                        time.moveTo(p)
+                        clock.invalidate()
+                        for (n in 0 until list.childCount) list.getChildAt(n).invalidate()
+                        onPick(p)
                     }
                     true
                 }
@@ -128,7 +150,7 @@ class GuideAdapter(private val activity: Activity, private val channels: List<Ch
             if (row.channel !== ch) return@load // recycled meanwhile
             row.failed = r.isFailure
             row.programmes = r.getOrNull()
-            if (row.isFocused) pick(row)
+            if (row.isFocused) onPick(row.picked())
         }
     }
 }
