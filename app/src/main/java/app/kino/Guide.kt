@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.format.DateFormat
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
@@ -67,7 +68,7 @@ class GuideRow(c: Context) : View(c) {
     }
 }
 
-class GuideAdapter(private val activity: Activity, private val channels: List<Channel>, private val onFocus: (Programme?) -> Unit) : RecyclerView.Adapter<Holder>() {
+class GuideAdapter(private val activity: Activity, private val channels: List<Channel>, private val above: View, private val onFocus: (Programme?) -> Unit) : RecyclerView.Adapter<Holder>() {
     override fun getItemCount() = channels.size
 
     override fun onCreateViewHolder(p: ViewGroup, t: Int) = Holder(GuideRow(p.context).apply {
@@ -80,6 +81,8 @@ class GuideAdapter(private val activity: Activity, private val channels: List<Ch
     override fun onBindViewHolder(h: Holder, i: Int) {
         val row = h.itemView as GuideRow
         val ch = channels[i]
+        // Rows are as wide as the screen, so the nearest thing above the first one would be a tab, not the Film/TV switch.
+        row.setOnKeyListener { _, key, e -> i == 0 && key == KeyEvent.KEYCODE_DPAD_UP && e.action == KeyEvent.ACTION_DOWN && above.requestFocus() }
         row.channel = ch
         row.contentDescription = "Channel ${ch.number} ${ch.name}"
         row.failed = false

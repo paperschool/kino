@@ -88,6 +88,15 @@ class Addon(val url: String, val manifest: JSONObject) {
 
     fun rawMeta(type: String, id: String): JSONObject = get("meta", type, id).getJSONObject("meta")
 
+    /** Addresses to try, best first: the episode's still, the backdrop, the poster. */
+    fun stills(type: String, id: String, videoId: String): List<String> {
+        val m = rawMeta(type, id)
+        val episode = m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId }
+        // Cinemeta's medium backdrops are near 1MB, which is a lot for a thumbnail.
+        return listOf(episode?.optString("thumbnail").orEmpty(), m.optString("background").replace("/background/medium/", "/background/small/"), m.optString("poster"))
+            .filter { it.isNotEmpty() }
+    }
+
     fun meta(type: String, id: String): Meta {
         val m = rawMeta(type, id)
         val videos = m.optJSONArray("videos").objects().map {

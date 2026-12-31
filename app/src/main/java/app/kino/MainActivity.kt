@@ -65,7 +65,8 @@ class MainActivity : Activity() {
             setBackgroundColor(getColor(R.color.panel))
             setPadding(dp(24), 0, dp(24), 0)
             tabs.values.forEach { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)) }
-            addView(status.apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // The box is right-aligned, not the text: right-aligned text loses its start when it is cut short.
+            addView(FrameLayout(context).apply { addView(status, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END)) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(TextClock(context).apply {
                 mono()
                 format12Hour = "HH:mm"; format24Hour = "HH:mm"
@@ -159,7 +160,7 @@ class MainActivity : Activity() {
     private fun showChannels() {
         listOf("movie", "series").forEachIndexed { i, type -> (guide.getChildAt(i) as TextView).text = (if (type == guideType) "■ " else "□ ") + if (i == 0) "Film" else "TV" }
         list.layoutManager = LinearLayoutManager(this)
-        list.adapter = GuideAdapter(this, Channels.ALL.filter { it.type == guideType }) { p ->
+        list.adapter = GuideAdapter(this, Channels.ALL.filter { it.type == guideType }, guide.getChildAt(if (guideType == "movie") 0 else 1)) { p ->
             status.text = p?.let { "${it.title} / ${((it.end - System.currentTimeMillis()) / MINUTE).coerceAtLeast(0)} min left" } ?: ""
         }
         list.setPadding(dp(24), 0, dp(24), dp(24))

@@ -116,7 +116,8 @@ object Images {
         }
     }
 
-    private fun decode(url: String, width: Int): Bitmap? {
+    /** Call off the main thread. */
+    fun decode(url: String, width: Int): Bitmap? {
         val c = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 10_000 }
         val bytes = c.getInputStream().use { it.readBytes() }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

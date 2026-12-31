@@ -2,6 +2,19 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.2.1
+
+### Added
+- A still of the film or episode while a channel tunes in, and a note that a wait is normal.
+
+### Changed
+- Channels say when they switch to another stream, and why.
+- The tuning effect has finer grain and is calmer.
+
+### Fixed
+- Typing a channel seed replaces the old one.
+- Up from the first channel reaches the Film and TV switch.
+
 ## 1.2.0
 
 ### Added

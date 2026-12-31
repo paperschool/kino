@@ -65,7 +65,8 @@ class PlayerActivity : Activity() {
     private var joining = false // tuned in part-way, rather than rolling on from the last programme
     private var misses = 0
     private var generation = 0
-    private val giveUp = Runnable { tryNext() }
+    private var offered = 0
+    private val giveUp = Runnable { tryNext("was too slow") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -151,6 +152,9 @@ class PlayerActivity : Activity() {
         vhs.channel = "CH %02d %s".format(channel!!.number, channel!!.name.uppercase())
         vhs.title = title
         vhs.detail = detail
+        vhs.note = ""
+        vhs.waiting = true
+        if (title.isEmpty()) vhs.picture = null
         vhs.start()
         view.hideController()
         return ++generation
@@ -162,23 +166,30 @@ class PlayerActivity : Activity() {
         videoId = p.videoId
         heading.text = p.title
         val gen = static("Finding a stream", p.title)
+        vhs.picture = null
+        load({
+            Addons.all(this).first { it.supports("meta", p.item.type, p.item.id) }.stills(p.item.type, p.item.id, p.videoId)
+                .firstNotNullOfOrNull { runCatching { Images.decode(it, dp(168)) }.getOrNull() }
+        }) { r -> if (on === p && tuning) vhs.picture = r.getOrNull() }
         load({
             Addons.all(this).filter { it.supports("stream", item.type, p.videoId) }.ifEmpty { return@load null }.flatMap { a -> runCatching { a.streams(item.type, p.videoId) }.getOrDefault(emptyList()) }
         }) { r ->
             if (gen != generation) return@load
-            if (r.isSuccess && r.getOrNull() == null) { static("No addon provides streams. Add one in Settings.", p.title); return@load }
+            if (r.isSuccess && r.getOrNull() == null) { static("No addon provides streams. Add one in Settings.", p.title); vhs.waiting = false; return@load }
             val good = playable(r.getOrNull().orEmpty(), filesDir.usableSpace - 500_000_000L, DetailActivity.HEVC_HW, DetailActivity.AV1_HW, hideUnseeded = true)
             candidates = ArrayDeque(forChannel(good).take(4))
+            offered = candidates.size
             tryNext()
         }
     }
 
-    /** The next best stream, or the next programme once they have all failed. */
-    private fun tryNext() {
+    /** The next best stream, or the next programme once they have all failed. [why] says what was wrong with the last one. */
+    private fun tryNext(why: String? = null) {
         val p = on ?: return
         val s = candidates.removeFirstOrNull()
-        if (s == null) { if (++misses < 3) rollOn(join = false) else noSignal(); return }
+        if (s == null) { if (++misses < 3) { rollOn(join = false); vhs.note = "Nothing would play for ${p.title}, so here's what's next" } else noSignal(); return }
         static("Tuning in", p.title)
+        vhs.note = if (why == null) "" else "Switched to stream ${offered - candidates.size} of $offered: the last one $why"
         val late = System.currentTimeMillis() - p.start
         start(s, if (joining || late > 10 * MINUTE) late.coerceAtLeast(0) else 0)
         main.postDelayed(giveUp, 40_000)
@@ -193,7 +204,7 @@ class PlayerActivity : Activity() {
         if (next != null) air(next) else tune(channel!!) // past the end of the day's schedule
     }
 
-    private fun noSignal() { static("No signal. Up or Down to change channel.", "") }
+    private fun noSignal() { static("No signal. Up or Down to change channel.", ""); vhs.waiting = false }
 
     private fun stopPlayback() {
         main.removeCallbacks(tick)
@@ -303,7 +314,7 @@ class PlayerActivity : Activity() {
         view.player = p
         p.addListener(object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
-                if (channel != null) { Log.w(TAG, "channel stream failed", e); main.post { tryNext() }; return }
+                if (channel != null) { Log.w(TAG, "channel stream failed", e); main.post { tryNext("wouldn't play") }; return }
                 error = "Can't play: ${e.cause?.message ?: e.message}"
                 Log.e(TAG, "playback failed", e)
             }
