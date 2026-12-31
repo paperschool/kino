@@ -48,7 +48,7 @@ Kino comes with Cinemeta (catalogue) and OpenSubtitles v3 (subtitles). **To play
 This saves typing a long URL with the remote. It fills in the URL, then you press **Add** on the projector:
 
 ```sh
-adb shell "am start -n app.kino/.AddonsActivity --es url 'https://example.com/manifest.json'"
+adb shell "am start -S -n app.kino/.AddonsActivity --es url 'https://example.com/manifest.json'"
 ```
 
 ### Ready-made lists

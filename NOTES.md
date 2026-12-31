@@ -36,4 +36,4 @@ Standalone Stremio-addon player for the Anker Capsule 3. One APK, no Mac or serv
     adb connect <projector-ip>:5555
     adb install -r app/build/outputs/apk/release/app-release.apk
     adb logcat -s Kino        # playback stats every 10s
-    adb shell "am start -n app.kino/.AddonsActivity --es url 'https://.../manifest.json'"   # prefill addon URL
+    adb shell "am start -S -n app.kino/.AddonsActivity --es url 'https://.../manifest.json'"   # prefill addon URL
