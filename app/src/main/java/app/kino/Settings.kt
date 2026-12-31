@@ -1,0 +1,31 @@
+package app.kino
+
+import android.content.Context
+import java.util.Locale
+
+/** Everything the user can switch. */
+class Settings(c: Context) {
+    private val prefs = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
+
+    var subtitlesOn: Boolean
+        get() = prefs.getBoolean("subtitlesOn", false)
+        set(v) = prefs.edit().putBoolean("subtitlesOn", v).apply()
+
+    /** Also follows whatever was last picked in the player. */
+    var subtitleLanguage: String
+        get() = prefs.getString("subtitles", null) ?: Locale.getDefault().isO3Language
+        set(v) = prefs.edit().putString("subtitles", v).apply()
+
+    var hideUnseeded: Boolean
+        get() = prefs.getBoolean("hideUnseeded", true)
+        set(v) = prefs.edit().putBoolean("hideUnseeded", v).apply()
+
+    var sort: Sort
+        get() = Sort.valueOf(prefs.getString("sort", null) ?: Sort.BEST.name)
+        set(v) = prefs.edit().putString("sort", v.name).apply()
+
+    companion object {
+        val LANGUAGES = listOf("ara", "ben", "bul", "ces", "dan", "deu", "ell", "eng", "fas", "fin", "fra", "heb", "hrv", "hun", "ind",
+            "ita", "jpn", "kor", "nld", "nor", "pob", "pol", "por", "ron", "rus", "spa", "srp", "swe", "tur", "ukr", "vie", "zht")
+    }
+}

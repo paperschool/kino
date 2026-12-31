@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Palette from the Gunmetal Sakura Dark VS Code theme. -->
+    <color name="ink">#0E1113</color>
+    <color name="panel">#161A1D</color>
+    <color name="line">#2A3237</color>
+    <color name="line_strong">#3D484E</color>
+    <color name="fore">#DCE0E2</color>
+    <color name="dim">#93A0A6</color>
+    <color name="accent">#E8A0B4</color>
+    <color name="amber">#D9A05B</color>
+    <color name="sage">#8FA89B</color>
+    <color name="green">#7FA88C</color>
+    <color name="rose">#C4657F</color>
+
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlNormal">@color/dim</item>
+        <item name="android:alertDialogTheme">@style/Menu</item>
+    </style>
+    <style name="Menu" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/menu</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/fore</item>
+        <item name="android:textColorAlertDialogListItem">@color/item_text</item>
+    </style>
+</resources>

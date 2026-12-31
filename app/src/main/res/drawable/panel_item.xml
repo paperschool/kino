@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flat strip with a hairline below. Focus raises it and adds an edge bar, so coloured text stays readable. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <layer-list>
+            <item><color android:color="@color/accent" /></item>
+            <item android:left="4dp"><color android:color="@color/line" /></item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item><color android:color="@color/line" /></item>
+            <item android:bottom="1dp"><color android:color="@color/panel" /></item>
+        </layer-list>
+    </item>
+</selector>
