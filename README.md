@@ -14,7 +14,7 @@ The full Stremio app struggles on a small projector. Kino uses the same addons i
 - **Film and TV:** rows from your addons, plus one for each genre
 - **Channels:** a TV guide that is always on. Pick a channel and get what you get.
 - **Search and history**, with resume
-- **Streams** sorted by quality, seeds or size
+- **Streams** sorted by quality, seeds or size, or picked for you in simple mode
 - **Subtitles** in many languages, switchable while you watch
 - **Scrubbing** that starts fine and speeds up as you hold
 - **Lists** from IMDb, Letterboxd and streaming services. Pick which ones appear on Home.

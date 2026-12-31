@@ -1,6 +1,7 @@
 package app.kino
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -55,7 +56,11 @@ class PlayerActivity : Activity() {
     private var release = ""
     private lateinit var heading: TextView
 
-    // Channel mode only.
+    // Simple mode: Kino picks the stream, using the same candidates and fallback as channels.
+    private var auto = false
+    private var note = ""
+
+    // Channel mode only, apart from candidates, offered, tuning, generation and giveUp.
     private var channel: Channel? = null
     private lateinit var vhs: VhsView
     private var programmes: List<Programme> = emptyList()
@@ -118,6 +123,8 @@ class PlayerActivity : Activity() {
         })
         val ch = channel
         if (ch != null) { tune(ch); return }
+        auto = intent.getBooleanExtra("auto", false)
+        if (auto) { heading.text = intent.getStringExtra("label"); pickBest(); return }
         heading.text = item.name
         val keys = intent.getStringArrayExtra("headerKeys")!!
         start(Stream(intent.getStringExtra("release")!!, intent.getStringExtra("url"), intent.getStringExtra("infoHash"), intent.getIntExtra("fileIdx", -1),
@@ -130,6 +137,27 @@ class PlayerActivity : Activity() {
         subtitles = null
         val id = videoId
         load({ findSubtitles() }) { r -> if (id == videoId) { subtitles = r.getOrDefault(emptyList()); autoSubtitle() } }
+    }
+
+    private fun pickBest() {
+        status.text = "Finding a stream"
+        load({ bestStreams() }) { r ->
+            val found = r.getOrNull()
+            if (r.isFailure) leave(NOTHING, "couldn't reach the stream addon")
+            else if (found == null) leave(NOTHING, "no addon provides streams. Add one in Settings.")
+            else if (found.isEmpty()) leave(NOTHING, "no streams")
+            else { candidates = ArrayDeque(found); offered = found.size; tryNext() }
+        }
+    }
+
+    private fun leave(result: Int, why: String = "") { setResult(result, Intent().putExtra("why", why)); finish() }
+
+    /** The few most likely to play well, best first, or null if no addon provides streams. Fails if none could be reached. */
+    private fun bestStreams(): List<Stream>? {
+        val answers = Addons.all(this).filter { it.supports("stream", item.type, videoId) }.ifEmpty { return null }.map { a -> runCatching { a.streams(item.type, videoId) } }
+        if (answers.all { it.isFailure }) answers.first().getOrThrow()
+        val good = playable(answers.flatMap { it.getOrDefault(emptyList()) }, filesDir.usableSpace - 500_000_000L, DetailActivity.HEVC_HW, DetailActivity.AV1_HW, hideUnseeded = true)
+        return forChannel(good).take(4)
     }
 
     private fun tune(ch: Channel) {
@@ -170,13 +198,10 @@ class PlayerActivity : Activity() {
         load({
             Addons.all(this).first { it.supports("meta", p.item.type, p.item.id) }.preview(p.item.type, p.item.id, p.videoId).still(dp(168))
         }) { r -> if (on === p && tuning) vhs.picture = r.getOrNull() }
-        load({
-            Addons.all(this).filter { it.supports("stream", item.type, p.videoId) }.ifEmpty { return@load null }.flatMap { a -> runCatching { a.streams(item.type, p.videoId) }.getOrDefault(emptyList()) }
-        }) { r ->
+        load({ bestStreams() }) { r ->
             if (gen != generation) return@load
             if (r.isSuccess && r.getOrNull() == null) { static("No addon provides streams. Add one in Settings.", p.title); vhs.waiting = false; return@load }
-            val good = playable(r.getOrNull().orEmpty(), filesDir.usableSpace - 500_000_000L, DetailActivity.HEVC_HW, DetailActivity.AV1_HW, hideUnseeded = true)
-            candidates = ArrayDeque(forChannel(good).take(4))
+            candidates = ArrayDeque(r.getOrNull().orEmpty())
             offered = candidates.size
             tryNext()
         }
@@ -184,6 +209,18 @@ class PlayerActivity : Activity() {
 
     /** The next best stream, or the next programme once they have all failed. [why] says what was wrong with the last one. */
     private fun tryNext(why: String? = null) {
+        if (isFinishing) return // the failure was still queued when the player was left
+        if (auto) {
+            if (!tuning) save() // it broke part-way, so carry on from there
+            stopPlayback()
+            val s = candidates.removeFirstOrNull() ?: return leave(ALL_FAILED)
+            tuning = true
+            note = if (why == null) "Up to a minute is normal" else "The last stream $why\nTrying ${offered - candidates.size} of $offered"
+            start(s, History.position(this, videoId))
+            main.postDelayed(giveUp, 40_000)
+            searchSubtitles()
+            return
+        }
         val p = on ?: return
         val s = candidates.removeFirstOrNull()
         if (s == null) { if (++misses < 3) { rollOn(join = false); vhs.note = "Nothing would play for ${p.title}, so here's what's next" } else noSignal(); return }
@@ -313,7 +350,7 @@ class PlayerActivity : Activity() {
         view.player = p
         p.addListener(object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
-                if (channel != null) { Log.w(TAG, "channel stream failed", e); main.post { tryNext("wouldn't play") }; return }
+                if (channel != null || auto) { Log.w(TAG, "stream failed", e); main.post { tryNext("wouldn't play") }; return }
                 error = "Can't play: ${e.cause?.message ?: e.message}"
                 Log.e(TAG, "playback failed", e)
             }
@@ -344,13 +381,13 @@ class PlayerActivity : Activity() {
             val p = player ?: return
             val net = torrent?.status() ?: ""
             val buffering = p.playbackState == Player.STATE_BUFFERING
-            loading.visibility = if (error != null || buffering && !tuning) View.VISIBLE else View.GONE
+            loading.visibility = if (error != null || buffering && (!tuning || auto)) View.VISIBLE else View.GONE
             spinner.visibility = if (error == null) View.VISIBLE else View.GONE
             // Playback starts once BUFFER_MS is loaded.
             val now = torrent?.percent(waitBytes, p.totalBufferedDuration, BUFFER_MS) ?: (p.totalBufferedDuration * 100 / BUFFER_MS).coerceAtMost(99).toInt()
             if (buffering) percent = maxOf(percent, now) // never runs backwards
             if (tuning) vhs.detail = "[%s] %d%%  %s  %s".format("#".repeat(percent / 5).padEnd(20, '.'), percent, torrent?.step() ?: "Buffering", net)
-            status.text = error ?: ((torrent?.step() ?: "Buffering") + " $percent%" + "\n" + net)
+            status.text = if (auto) "Loading $percent%" + (if (tuning) "\n$note" else "") else error ?: ((torrent?.step() ?: "Buffering") + " $percent%" + "\n" + net)
             if (ticks++ % 10 == 0) {
                 val v = p.videoDecoderCounters
                 Log.i(TAG, "pos=${p.currentPosition / 1000}s buffered=${p.totalBufferedDuration / 1000}s buffering=$buffering " +
@@ -364,7 +401,7 @@ class PlayerActivity : Activity() {
 
     private fun save() {
         val p = player ?: return
-        if (channel == null && p.currentPosition > 10_000) History.save(this, item, videoId, p.currentPosition, p.duration)
+        if (channel == null && !tuning && p.currentPosition > 10_000) History.save(this, item, videoId, p.currentPosition, p.duration)
     }
 
     private var scrubKey = 0
@@ -386,7 +423,7 @@ class PlayerActivity : Activity() {
             }
             return true
         }
-        if (tuning && e.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e) // nothing to control yet
+        if (tuning && !auto && e.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e) // nothing to control yet
         if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             val bar = view.findViewById<DefaultTimeBar>(UiR.id.exo_progress)
             if (bar.isFocused && e.action == KeyEvent.ACTION_DOWN) {
@@ -400,6 +437,9 @@ class PlayerActivity : Activity() {
         return view.dispatchKeyEvent(e) || super.dispatchKeyEvent(e)
     }
 
+    // Before the page underneath comes back, so it can show the new resume point.
+    override fun onPause() { super.onPause(); save() }
+
     // Leaving the player for any reason ends it: nothing may keep running in the background.
     override fun onStop() {
         super.onStop()
@@ -409,7 +449,14 @@ class PlayerActivity : Activity() {
         finish()
     }
 
-    private companion object { const val TAG = "Kino"; const val BUFFER_MS = 4_000; const val ADDON_SUB = "addon-subtitle" }
+    companion object {
+        /** Results in simple mode: nothing to try, with a "why", or everything tried failed. */
+        const val NOTHING = RESULT_FIRST_USER
+        const val ALL_FAILED = RESULT_FIRST_USER + 1
+        private const val TAG = "Kino"
+        private const val BUFFER_MS = 4_000
+        private const val ADDON_SUB = "addon-subtitle"
+    }
 }
 
 /** Fine at first, coarser the longer a run of presses (or a hold) in one direction goes on. */

@@ -20,6 +20,11 @@ class Settings(c: Context) {
         get() = prefs.getBoolean("hideUnseeded", true)
         set(v) = prefs.edit().putBoolean("hideUnseeded", v).apply()
 
+    /** Hides the stream list: Kino picks, and falls back to the next best if one fails. */
+    var simpleMode: Boolean
+        get() = prefs.getBoolean("simpleMode", false)
+        set(v) = prefs.edit().putBoolean("simpleMode", v).apply()
+
     /** [Catalog.key] of each list shown on Home. */
     var homeLists: Set<String>
         get() = prefs.getStringSet("homeLists", null).orEmpty()

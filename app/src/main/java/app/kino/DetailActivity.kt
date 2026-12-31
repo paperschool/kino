@@ -1,6 +1,7 @@
 package app.kino
 
 import android.app.Activity
+import android.content.Intent
 import android.media.MediaCodecList
 import android.os.Bundle
 import android.text.SpannableStringBuilder
@@ -34,6 +35,7 @@ class DetailActivity : Activity() {
     private var meta: Meta? = null
     private var season = 0
     private var showingStreams = false
+    private var chosen: Pair<String, String>? = null // video id and label last played in simple mode
     private var generation = 0
 
     override fun onCreate(b: Bundle?) {
@@ -79,7 +81,7 @@ class DetailActivity : Activity() {
                 facts.text = m.info
                 info.text = m.description
             }
-            if (m == null || m.videos.isEmpty()) showStreams(item.id, item.name)
+            if (m == null || m.videos.isEmpty()) if (Settings(this).simpleMode) showPlay() else showStreams(item.id, item.name)
             else {
                 val all = m.videos.map { it.season }.distinct()
                 if (all.size > 1) all.forEach { s -> seasons.addView(button(if (s == 0) "Specials" else "S$s") { showEpisodes(s) }) }
@@ -96,11 +98,43 @@ class DetailActivity : Activity() {
         sorts.visibility = LinearLayout.GONE
         seasons.visibility = LinearLayout.VISIBLE
         status.text = if (s == 0) "Specials" else "Season $s"
-        lines.set(meta!!.videos.filter { it.season == s }.map { v ->
-            val label = "${v.episode}. ${v.title}" + if (History.position(this, v.id) > 0) "  (resume)" else ""
-            label as CharSequence to { showStreams(v.id, "${item.name} S${v.season}E${v.episode}") }
-        })
+        fillEpisodes()
         list.scrollToPosition(0)
+    }
+
+    private fun fillEpisodes() = lines.set(meta!!.videos.filter { it.season == season }.map { v ->
+            val label = "${v.episode}. ${v.title}" + if (History.position(this, v.id) > 0) "  (resume)" else ""
+            label as CharSequence to {
+                val name = "${item.name} S${v.season}E${v.episode}"
+                if (Settings(this).simpleMode) playBest(v.id, name) else showStreams(v.id, name)
+            }
+        })
+
+    /** A film in simple mode: one button in place of the stream list. */
+    private fun showPlay() {
+        generation++
+        showingStreams = false
+        sorts.visibility = LinearLayout.GONE
+        status.text = ""
+        val at = History.position(this, item.id)
+        lines.set(listOf((if (at > 0) "▶  Resume at %d:%02d".format(at / 60_000, at / 1000 % 60) else "▶  Play") to { playBest(item.id, item.name) }))
+        list.post { list.requestFocus() }
+    }
+
+    private fun playBest(videoId: String, label: String) {
+        chosen = videoId to label
+        startActivityForResult(Intent(this, PlayerActivity::class.java).putItem(item).putExtra("videoId", videoId).putExtra("label", label).putExtra("auto", true), 0)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        val (videoId, label) = chosen ?: return
+        if (meta?.videos.isNullOrEmpty()) showPlay() else fillEpisodes()
+        when (result) {
+            PlayerActivity.NOTHING -> status.text = "$label: ${data?.getStringExtra("why")}"
+            PlayerActivity.ALL_FAILED -> menu("None of the best streams would play. Pick one yourself?",
+                listOf("Pick a stream" to { showStreams(videoId, label) }, "Not now" to {}))
+        }
     }
 
     private fun showStreams(videoId: String, label: String) {
@@ -173,7 +207,9 @@ class DetailActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (showingStreams && !meta?.videos.isNullOrEmpty()) { showEpisodes(season); list.requestFocus() } else super.onBackPressed()
+        if (showingStreams && !meta?.videos.isNullOrEmpty()) { showEpisodes(season); list.requestFocus() }
+        else if (showingStreams && Settings(this).simpleMode) showPlay()
+        else super.onBackPressed()
     }
 
     companion object {

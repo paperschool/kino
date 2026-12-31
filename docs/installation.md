@@ -70,4 +70,5 @@ Select one marked `ON`, then choose **Remove**.
 | `adb` can't connect | Check that debugging is still on and the IP address hasn't changed |
 | "No stream addon handles this" | Add an addon that provides streams for that title |
 | No streams, or many hidden | Kino hides files too big for free storage and torrents with no seeds. The seeds filter is in **Settings** |
+| Don't want to choose streams | Turn on **Simple mode** in **Settings** |
 | Slow to start | Choose a stream with more seeds, or a smaller file |

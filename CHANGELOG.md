@@ -2,6 +2,11 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.4.0
+
+### Added
+- **Simple mode** in Settings: no stream list. Press Play on a film or pick an episode, and Kino finds the best stream. If one fails it tries the next, and only asks you to choose if none of them play.
+
 ## 1.3.1
 
 ### Changed

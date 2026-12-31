@@ -197,6 +197,7 @@ class MainActivity : Activity() {
         fun render() {
             val s = settings
             lines.set(listOf(
+                tagged(onOff(s.simpleMode), "Simple mode: Kino picks the stream") to { s.simpleMode = !s.simpleMode; render() },
                 tagged(onOff(s.subtitlesOn), "Turn subtitles on automatically") to { s.subtitlesOn = !s.subtitlesOn; render() },
                 tagged(s.subtitleLanguage.uppercase(), "Subtitle language: ${languageName(s.subtitleLanguage)}") to {
                     menu("Subtitle language", Settings.LANGUAGES.sortedBy(::languageName).map { l -> languageName(l) to { s.subtitleLanguage = l; render() } })
@@ -407,7 +408,8 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
     }
 }
 
-fun Context.open(target: Class<*>, item: Item, more: Intent.() -> Unit = {}) = startActivity(Intent(this, target)
-    .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name).putExtra("poster", item.poster).apply(more))
+fun Context.open(target: Class<*>, item: Item, more: Intent.() -> Unit = {}) = startActivity(Intent(this, target).putItem(item).apply(more))
+
+fun Intent.putItem(item: Item): Intent = putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name).putExtra("poster", item.poster)
 
 fun Intent.item() = Item(getStringExtra("id")!!, getStringExtra("type")!!, getStringExtra("name")!!, getStringExtra("poster")!!)
