@@ -2,6 +2,12 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.3.0
+
+### Added
+- The guide shows the next three programmes on every channel. Left and Right look ahead.
+- A preview beside the guide with a still, length and description.
+
 ## 1.2.1
 
 ### Added

@@ -168,8 +168,7 @@ class PlayerActivity : Activity() {
         val gen = static("Finding a stream", p.title)
         vhs.picture = null
         load({
-            Addons.all(this).first { it.supports("meta", p.item.type, p.item.id) }.stills(p.item.type, p.item.id, p.videoId)
-                .firstNotNullOfOrNull { runCatching { Images.decode(it, dp(168)) }.getOrNull() }
+            Addons.all(this).first { it.supports("meta", p.item.type, p.item.id) }.preview(p.item.type, p.item.id, p.videoId).still(dp(168))
         }) { r -> if (on === p && tuning) vhs.picture = r.getOrNull() }
         load({
             Addons.all(this).filter { it.supports("stream", item.type, p.videoId) }.ifEmpty { return@load null }.flatMap { a -> runCatching { a.streams(item.type, p.videoId) }.getOrDefault(emptyList()) }

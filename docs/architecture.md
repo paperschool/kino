@@ -104,7 +104,7 @@ Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
 | `Addons.kt` | Addon protocol, parsing, stream filtering and sorting |
 | `Rows.kt` | Which rows each tab shows |
 | `Channels.kt` | Channel list, daily schedule, stream choice for channels |
-| `Guide.kt`, `VhsView.kt` | The guide, and the tape effect while tuning |
+| `Guide.kt`, `VhsView.kt` | The guide with its preview pane, and the tape effect while tuning |
 | `MainActivity.kt` | Top bar, tabs, poster rows, settings |
 | `DetailActivity.kt` | Film/show page, episodes, stream list |
 | `PlayerActivity.kt` | Playback, subtitles, scrubbing |

@@ -20,6 +20,11 @@ class Item(
 )
 class Video(val id: String, val title: String, val season: Int, val episode: Int)
 class Meta(val name: String, val info: String, val description: String, val poster: String, val videos: List<Video>)
+/** [stills] are addresses to try, best first: the episode's still, the backdrop, the poster. */
+class Preview(private val stills: List<String>, val about: String, val minutes: Int) {
+    /** Call off the main thread. */
+    fun still(width: Int) = stills.firstNotNullOfOrNull { runCatching { Images.decode(it, width) }.getOrNull() }
+}
 class Subtitle(val url: String, val lang: String, val name: String)
 class Stream(
     val label: String, val url: String?, val infoHash: String?, val fileIdx: Int,
@@ -88,13 +93,14 @@ class Addon(val url: String, val manifest: JSONObject) {
 
     fun rawMeta(type: String, id: String): JSONObject = get("meta", type, id).getJSONObject("meta")
 
-    /** Addresses to try, best first: the episode's still, the backdrop, the poster. */
-    fun stills(type: String, id: String, videoId: String): List<String> {
+    /** [videoId] is the episode, or the same as [id] for a film. */
+    fun preview(type: String, id: String, videoId: String): Preview {
         val m = rawMeta(type, id)
         val episode = m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId }
         // Cinemeta's medium backdrops are near 1MB, which is a lot for a thumbnail.
-        return listOf(episode?.optString("thumbnail").orEmpty(), m.optString("background").replace("/background/medium/", "/background/small/"), m.optString("poster"))
-            .filter { it.isNotEmpty() }
+        val stills = listOf(episode?.optString("thumbnail").orEmpty(), m.optString("background").replace("/background/medium/", "/background/small/"), m.optString("poster"))
+        val about = episode?.let { e -> e.optString("overview").ifEmpty { e.optString("description") } }.orEmpty().ifEmpty { m.optString("description") }
+        return Preview(stills.filter { it.isNotEmpty() }, about, minutes(m.optString("runtime")))
     }
 
     fun meta(type: String, id: String): Meta {
