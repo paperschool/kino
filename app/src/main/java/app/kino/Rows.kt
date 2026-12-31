@@ -7,16 +7,17 @@ class Row(val title: String, var items: List<Item>? = null, val loader: () -> Li
 
 private fun label(type: String) = when (type) { "movie" -> "film"; "series" -> "tv"; else -> type }
 
-fun homeRows(addons: List<Addon>, unfinished: List<Item>): List<Row> {
+fun homeRows(addons: List<Addon>, unfinished: List<Item>, picked: Set<String> = emptySet()): List<Row> {
     val all = addons.flatMap { it.catalogs }
     val main = listOf("movie", "series").mapNotNull { t -> all.firstOrNull { it.type == t && it.browse } }
     val rows = ArrayList<Row>()
     if (unfinished.isNotEmpty()) rows += Row("Continue watching", unfinished)
     if (main.isNotEmpty()) rows += Row("Wildcard") { main.flatMap(::wildcard).shuffled().take(30) }
+    all.filter { it.key in picked }.forEach { c -> rows += Row(c.name) { c.addon.catalog(c) } }
     main.forEach { c -> rows += Row("Popular ${label(c.type)}") { c.addon.catalog(c) } }
     main.forEach { c -> rows += Row("Top rated ${label(c.type)}") { topRated((0..150 step 50).flatMap { s -> if (s == 0 || c.skip) c.addon.catalog(c, skip = s) else emptyList() }) } }
     // Types without their own tab (anime, channels…) still need to be reachable.
-    all.filter { it.browse && it.type != "movie" && it.type != "series" }.forEach { c -> rows += Row("${c.name} / ${label(c.type)}") { c.addon.catalog(c) } }
+    all.filter { it.browse && it.type != "movie" && it.type != "series" && it.key !in picked }.forEach { c -> rows += Row("${c.name} / ${label(c.type)}") { c.addon.catalog(c) } }
     return rows
 }
 

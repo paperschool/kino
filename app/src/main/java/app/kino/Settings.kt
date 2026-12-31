@@ -20,6 +20,11 @@ class Settings(c: Context) {
         get() = prefs.getBoolean("hideUnseeded", true)
         set(v) = prefs.edit().putBoolean("hideUnseeded", v).apply()
 
+    /** [Catalog.key] of each list shown on Home. */
+    var homeLists: Set<String>
+        get() = prefs.getStringSet("homeLists", null).orEmpty()
+        set(v) = prefs.edit().putStringSet("homeLists", v).apply()
+
     var sort: Sort
         get() = Sort.valueOf(prefs.getString("sort", null) ?: Sort.BEST.name)
         set(v) = prefs.edit().putString("sort", v.name).apply()

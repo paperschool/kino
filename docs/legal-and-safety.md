@@ -24,6 +24,7 @@ Kino is a player. It hosts no video, and includes no addon that provides video. 
 ## Your data
 
 - Kino has no account, analytics or ads.
+- It contacts GitHub when it opens, to check for a new version.
 - History, settings and addon URLs are stored only on the device. Uninstalling removes them.
 - Plain HTTP is allowed because many addons and trackers need it. That traffic isn't encrypted, so others on your network could read it.
 

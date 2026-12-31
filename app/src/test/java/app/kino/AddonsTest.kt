@@ -61,6 +61,13 @@ class AddonsTest {
         assertEquals(4, playable(all, 5_000_000_000L, true, true).size)
     }
 
+    @Test fun comparesVersions() {
+        assertTrue(isNewer("1.1.0", "1.0.9"))
+        assertTrue(isNewer("1.10.0", "1.9.0"))
+        assertFalse(isNewer("1.0.0", "1.0.0"))
+        assertFalse(isNewer("1.0", "1.0.1"))
+    }
+
     @Test fun topRatedSortsAndDropsUnrated() {
         fun item(id: String, r: String) = Item(id, "movie", id, "", rating = r)
         assertEquals(listOf("c", "a"), topRated(listOf(item("a", "7.1"), item("b", ""), item("c", "9.0"), item("a", "7.1"))).map { it.id })
@@ -74,6 +81,8 @@ class AddonsTest {
         assertEquals(listOf("Popular", "New 2026", "Action", "War"), typeRows(listOf(a), "movie").map { it.title })
         assertEquals(listOf("Popular"), typeRows(listOf(a), "series").map { it.title })
         assertEquals(listOf("Wildcard", "Popular film", "Popular tv", "Top rated film", "Top rated tv"), homeRows(listOf(a), emptyList()).map { it.title })
+        val picked = a.catalogs.first { it.browse && it.type == "movie" }
+        assertEquals(listOf("Wildcard", picked.name, "Popular film"), homeRows(listOf(a), emptyList(), setOf(picked.key)).map { it.title }.take(3))
     }
 
     @Test fun directLinksIgnoreStorageLimit() =

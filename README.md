@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" alt="Kino" width="360"></p>
+
 # Kino
 
 **A small, fast Android TV player for [Stremio](https://www.stremio.com/) addons, made for the Anker Nebula Capsule 3.**
@@ -14,7 +16,7 @@ The full Stremio app struggles on a small projector. Kino uses the same addons i
 - **Streams** sorted by quality, seeds or size
 - **Subtitles** in many languages, switchable while you watch
 - **Scrubbing** that starts fine and speeds up as you hold
-- **Lists** from IMDb, Letterboxd and streaming services, added in one press
+- **Lists** from IMDb, Letterboxd and streaming services. Pick which ones appear on Home.
 
 ## Get started
 

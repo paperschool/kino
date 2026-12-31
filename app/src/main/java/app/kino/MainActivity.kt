@@ -1,8 +1,11 @@
 package app.kino
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.os.Bundle
 import android.text.InputType
 import android.text.SpannableStringBuilder
@@ -37,6 +40,7 @@ class MainActivity : Activity() {
     private val settings by lazy { Settings(this) }
     private var tab = Tab.HOME
     private var addons: List<Addon> = emptyList()
+    private var update: Update? = null
     /** Loaded rows per tab, so switching back is instant. */
     private val cache = HashMap<Tab, List<Row>>()
 
@@ -97,6 +101,7 @@ class MainActivity : Activity() {
             addView(search, LinearLayout.LayoutParams(dp(360), WRAP_CONTENT).apply { marginStart = dp(24); topMargin = dp(8) })
             addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
+        checkForUpdate { if (update != null && tab == Tab.HOME) status.text = "Update available" }
     }
 
     override fun onResume() {
@@ -116,12 +121,12 @@ class MainActivity : Activity() {
         tab = t
         tabs.forEach { (k, v) -> v.isActivated = k == t }
         search.visibility = if (t == Tab.SEARCH) View.VISIBLE else View.GONE
-        status.text = ""
+        status.text = if (update != null && t == Tab.HOME) "Update available" else ""
         when (t) {
             Tab.HOME -> {
                 // Rebuild only the history row; keep whatever is already loaded.
                 val old = cache[t]
-                val fresh = homeRows(addons, History.unfinished(this))
+                val fresh = homeRows(addons, History.unfinished(this), settings.homeLists)
                 cache[t] = if (old == null) fresh else fresh.filter { it.title == CONTINUE } + old.filter { it.title != CONTINUE }
                 showRows(cache[t]!!)
             }
@@ -162,10 +167,12 @@ class MainActivity : Activity() {
                     menu("Subtitle language", Settings.LANGUAGES.sortedBy(::languageName).map { l -> languageName(l) to { s.subtitleLanguage = l; render() } })
                 },
                 tagged(onOff(s.hideUnseeded), "Hide torrents with no seeds") to { s.hideUnseeded = !s.hideUnseeded; render() },
+                tagged("${addons.flatMap { it.catalogs }.count { it.key in s.homeLists }}", "Lists on Home: IMDb, Letterboxd, streaming") to { pickHomeLists() },
                 tagged("${addons.size}", "Addons and lists") to { startActivity(Intent(this, AddonsActivity::class.java)) },
                 tagged("${History.all(this).size}", "Clear history") to {
                     menu("Clear history and resume points?", listOf("Cancel" to {}, "Clear" to { History.clear(this); render() }))
                 },
+                tagged(if (update == null) "OK" else "NEW", update?.let { "Update to ${it.version}" } ?: "Kino ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}): check for updates") to { updateOrCheck() },
             ))
         }
         list.layoutManager = LinearLayoutManager(this)
@@ -174,6 +181,55 @@ class MainActivity : Activity() {
         status.text = "%.1f GB free".format(filesDir.usableSpace / 1e9)
         render()
         focusFirst()
+    }
+
+    private fun checkForUpdate(done: (Result<Update?>) -> Unit) = load({ Updates.check() }) { r ->
+        r.getOrNull()?.let { update = it }
+        done(r)
+    }
+
+    private fun updateOrCheck() {
+        val u = update
+        if (u == null) {
+            status.text = "Checking…"
+            checkForUpdate { r ->
+                if (tab != Tab.SETTINGS) return@checkForUpdate
+                showSettings()
+                status.text = if (r.isFailure) "Couldn't check for updates" else if (update == null) "Up to date" else "Update available"
+            }
+        } else {
+            status.text = "Downloading ${u.version}…"
+            load({ Updates.install(this, u) { status.text = "Not updated: $it" } }) { r -> status.text = if (r.isFailure) "Download failed" else "" }
+        }
+    }
+
+    private fun pickHomeLists() {
+        status.text = "Finding lists…"
+        load({ Addons.lists(this) }) { r ->
+            val lists = r.getOrNull().orEmpty()
+            status.text = if (lists.isEmpty()) "No lists found" else ""
+            if (lists.isEmpty() || tab != Tab.SETTINGS) return@load
+            val on = BooleanArray(lists.size) { lists[it].key in settings.homeLists }
+            AlertDialog.Builder(this).setTitle("Lists on Home: Back to save")
+                .setMultiChoiceItems(lists.map { if (it.type == "series") "${it.name} (TV)" else it.name }.toTypedArray(), on) { _, i, v -> on[i] = v }
+                .setOnDismissListener { if (!isDestroyed) saveHomeLists(lists.filterIndexed { i, _ -> on[i] }) }
+                .show().listView.setSelector(R.color.dim) // the ticks are in the accent colour
+        }
+    }
+
+    /** A list only loads through its addon, so add the ones that are missing. */
+    private fun saveHomeLists(picked: List<Catalog>) {
+        settings.homeLists = picked.map { it.key }.toSet()
+        status.text = "Saving…"
+        load({
+            picked.map { it.addon.url }.distinct().filter { u -> Addons.all(this).none { it.url == u } }.forEach { Addons.add(this, it) }
+            Addons.all(this)
+        }) { r ->
+            r.getOrNull()?.let { addons = it }
+            cache.clear()
+            if (tab == Tab.SETTINGS) showSettings()
+            if (r.isFailure) status.text = "Couldn't add every list"
+        }
     }
 
     private fun focusFirst() {
@@ -190,6 +246,9 @@ class MainActivity : Activity() {
 }
 
 private const val CARD = 114
+
+/** Posters are muted until selected. */
+private val MUTED = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.45f) })
 
 /** Muted clip colours, one per row. */
 private val CLIPS = intArrayOf(R.color.accent, R.color.amber, R.color.sage, R.color.green, R.color.rose, R.color.dim)
@@ -269,7 +328,7 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
 
     override fun onCreateViewHolder(p: ViewGroup, t: Int): Card {
         val c = p.context
-        val image = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(c.getColor(R.color.panel)) }
+        val image = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(c.getColor(R.color.panel)); colorFilter = MUTED }
         val progress = View(c).apply { setBackgroundColor(c.getColor(R.color.accent)); pivotX = 0f }
         val name = c.text(12f).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; isDuplicateParentStateEnabled = true }
         val meta = c.text(10f, dim = true).mono().apply { isSingleLine = true; isDuplicateParentStateEnabled = true }
@@ -279,6 +338,7 @@ class CardsAdapter : RecyclerView.Adapter<CardsAdapter.Card>() {
             setBackgroundResource(R.drawable.focus)
             setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(3))
             layoutParams = ViewGroup.LayoutParams(c.dp(CARD), WRAP_CONTENT)
+            setOnFocusChangeListener { _, focused -> image.colorFilter = if (focused) null else MUTED }
             addView(FrameLayout(c).apply {
                 addView(image)
                 addView(progress, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(3), Gravity.BOTTOM))

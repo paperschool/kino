@@ -10,7 +10,10 @@ import java.net.URLEncoder
 class Catalog(
     val addon: Addon, val type: String, val id: String, val name: String,
     val search: Boolean, val browse: Boolean, val skip: Boolean, val genres: List<String>, val needsGenre: Boolean,
-)
+) {
+    /** Identifies a list across restarts. */
+    val key get() = "${addon.url} $type/$id"
+}
 class Item(
     val id: String, val type: String, val name: String, val poster: String,
     val year: String = "", val rating: String = "", val progress: Float = 0f,
@@ -207,6 +210,15 @@ object Addons {
         if (!url.endsWith("/manifest.json")) url = url.trimEnd('/') + "/manifest.json"
         val addon = Addon(url, JSONObject(httpGet(url)))
         save(c, all(c).filter { it.url != url } + addon)
+    }
+
+    /** Every list that could be a row on Home: from installed addons, then from suggested ones that respond. */
+    fun lists(c: Context): List<Catalog> {
+        val installed = all(c)
+        val suggested = SUGGESTED.map { it.second }.filter { u -> installed.none { it.url == u } }
+            .mapNotNull { u -> runCatching { Addon(u, JSONObject(httpGet(u))) }.getOrNull() }
+        // Cinemeta's own lists are already on Home.
+        return (installed.filter { it.url != DEFAULTS[0] } + suggested).flatMap { it.catalogs }.filter { it.browse }
     }
 
     @Synchronized fun remove(c: Context, url: String) = save(c, all(c).filter { it.url != url })

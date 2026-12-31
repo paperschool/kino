@@ -10,8 +10,11 @@ android {
         applicationId = "app.kino"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+        // The commit this was built from; "-dirty" means with uncommitted changes.
+        val hash = providers.exec { commandLine("git", "describe", "--always", "--dirty", "--exclude=*") }.standardOutput.asText.get().trim()
+        buildConfigField("String", "GIT_HASH", "\"$hash\"")
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     // CI signs with the release key. Without it, local builds use the debug key.
@@ -29,6 +32,7 @@ android {
             signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

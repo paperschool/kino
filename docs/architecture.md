@@ -99,6 +99,7 @@ Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
 | `Torrent.kt` | Torrent session, piece priorities, ExoPlayer data source |
 | `AddonsActivity.kt` | Add and remove addons |
 | `Settings.kt`, `History.kt` | Saved preferences and progress |
+| `Updates.kt` | Finds and installs new releases |
 | `Ui.kt` | Shared view helpers and image loading |
 
 ### Design rules
@@ -122,4 +123,12 @@ The APK is written to `app/build/outputs/apk/release/`. Use the release build on
 
 ### Releases
 
-GitHub Actions tests and builds every push to `main`. Pushing a tag that matches `versionName` (such as `v1.0.0`) also publishes a signed APK. Raise `versionCode` each time. It needs two repository secrets: `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` (key alias `kino`).
+GitHub Actions tests and builds every push to `main`. Pushing a version tag also publishes a signed APK. For each release:
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Add a section for the version to [CHANGELOG.md](../CHANGELOG.md). It becomes the release notes, and the release fails without it.
+3. Commit, then push a tag that matches `versionName`, such as `v1.1.0`.
+
+Installed copies find the new release through GitHub's public API (`Updates.kt`).
+
+ It needs two repository secrets: `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` (key alias `kino`).
