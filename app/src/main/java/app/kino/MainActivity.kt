@@ -1,7 +1,6 @@
 package app.kino
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -49,6 +48,7 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         gridBackground()
+        io.execute { Torrent.dropOld(this) }
         tabs = Tab.entries.associateWith { t ->
             button(t.label) { if (t == Tab.HOME && tab == t) cache.remove(t); show(t) }.apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -115,6 +115,7 @@ class MainActivity : Activity() {
                 addView(preview, LinearLayout.LayoutParams(dp(266), MATCH_PARENT).apply { marginEnd = dp(24); bottomMargin = dp(24) })
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
+        if (!greeted) { greeted = true; addContentView(SplashView(this), ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
         checkForUpdate { if (update != null && tab == Tab.HOME) status.text = "Update available" }
     }
 
@@ -178,7 +179,7 @@ class MainActivity : Activity() {
 
     private fun editSeed() {
         val input = EditText(this).apply { hint = settings.channelSeed; setHintTextColor(getColor(R.color.dim)); inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_DONE; setSingleLine() }
-        val dialog = AlertDialog.Builder(this).setTitle("Channel seed").setView(input).show()
+        val dialog = panel("Channel seed", input, "The same seed gives the same channels")
         input.setOnEditorActionListener { _, _, _ -> if (input.text.isNotBlank()) settings.channelSeed = input.text.toString(); dialog.dismiss(); showSettings(); true }
     }
 
@@ -199,8 +200,13 @@ class MainActivity : Activity() {
             lines.set(listOf(
                 tagged(onOff(s.simpleMode), "Simple mode: Kino picks the stream") to { s.simpleMode = !s.simpleMode; render() },
                 tagged(onOff(s.subtitlesOn), "Turn subtitles on automatically") to { s.subtitlesOn = !s.subtitlesOn; render() },
+                tagged("Aa", "Subtitle look: ${s.subtitleSize.label.lowercase()}, ${s.subtitleStyle.label.lowercase()}") to { subtitleLook(s) { render() } },
                 tagged(s.subtitleLanguage.uppercase(), "Subtitle language: ${languageName(s.subtitleLanguage)}") to {
-                    menu("Subtitle language", Settings.LANGUAGES.sortedBy(::languageName).map { l -> languageName(l) to { s.subtitleLanguage = l; render() } })
+                    menu("Subtitle language", Settings.LANGUAGES.sortedBy(::languageName).map { l -> (if (l == s.subtitleLanguage) "■ " else "□ ") + languageName(l) to { s.subtitleLanguage = l; render() } })
+                },
+                tagged(s.audioLanguage.uppercase().ifEmpty { "ANY" }, "Audio language: " + if (s.audioLanguage.isEmpty()) "whatever the video starts with" else languageName(s.audioLanguage)) to {
+                    menu("Audio language, where a video has it", listOf((if (s.audioLanguage.isEmpty()) "■ " else "□ ") + "Whatever the video starts with" to { s.audioLanguage = ""; render() }) +
+                        Settings.LANGUAGES.sortedBy(::languageName).map { l -> (if (l == s.audioLanguage) "■ " else "□ ") + languageName(l) to { s.audioLanguage = l; render() } })
                 },
                 tagged(onOff(s.hideUnseeded), "Hide torrents with no seeds") to { s.hideUnseeded = !s.hideUnseeded; render() },
                 tagged("${addons.flatMap { it.catalogs }.count { it.key in s.homeLists }}", "Lists on Home: IMDb, Letterboxd, streaming") to { pickHomeLists() },
@@ -226,12 +232,8 @@ class MainActivity : Activity() {
 
     private fun pickEffects(done: () -> Unit) {
         val all = Effect.entries
-        AlertDialog.Builder(this).setTitle("Channel postprocessing: Back to save")
-            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), BooleanArray(all.size) { all[it] in settings.effects }) { _, i, v ->
-                settings.effects = if (v) settings.effects + all[i] else settings.effects - all[i]
-            }
-            .setOnDismissListener { if (!isDestroyed) done() }
-            .show().listView.setSelector(R.color.dim) // the ticks are in the accent colour
+        ticks("Channel postprocessing", all.map { it.label }, BooleanArray(all.size) { all[it] in settings.effects },
+            { i, v -> settings.effects = if (v) settings.effects + all[i] else settings.effects - all[i] }, done)
     }
 
     private fun checkForUpdate(done: (Result<Update?>) -> Unit) = load({ Updates.check() }) { r ->
@@ -261,10 +263,7 @@ class MainActivity : Activity() {
             status.text = if (lists.isEmpty()) "No lists found" else ""
             if (lists.isEmpty() || tab != Tab.SETTINGS) return@load
             val on = BooleanArray(lists.size) { lists[it].key in settings.homeLists }
-            AlertDialog.Builder(this).setTitle("Lists on Home: Back to save")
-                .setMultiChoiceItems(lists.map { if (it.type == "series") "${it.name} (TV)" else it.name }.toTypedArray(), on) { _, i, v -> on[i] = v }
-                .setOnDismissListener { if (!isDestroyed) saveHomeLists(lists.filterIndexed { i, _ -> on[i] }) }
-                .show().listView.setSelector(R.color.dim) // the ticks are in the accent colour
+            ticks("Lists on Home", lists.map { if (it.type == "series") "${it.name} (TV)" else it.name }, on, { _, _ -> }) { saveHomeLists(lists.filterIndexed { i, _ -> on[i] }) }
         }
     }
 
@@ -288,12 +287,18 @@ class MainActivity : Activity() {
         list.post { list.layoutManager?.findViewByPosition(0)?.requestFocus() }
     }
 
+    /** Up one level at a time: the page, its tab, Home, out. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (tab != Tab.HOME) show(Tab.HOME) else super.onBackPressed()
+        if (tabs.values.none { it.isFocused }) tabs[tab]!!.requestFocus()
+        else if (tab != Tab.HOME) { show(Tab.HOME); list.post { tabs[Tab.HOME]!!.requestFocus() } }
+        else super.onBackPressed()
     }
 
-    private companion object { const val CONTINUE = "Continue watching" }
+    private companion object {
+        const val CONTINUE = "Continue watching"
+        var greeted = false // once per launch
+    }
 }
 
 private const val CARD = 114

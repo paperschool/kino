@@ -4,10 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.media.MediaCodecList
 import android.os.Bundle
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.RelativeSizeSpan
-import android.text.style.TypefaceSpan
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -17,8 +13,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlin.math.ln
-import kotlin.math.roundToInt
 
 /** Left: poster and description. Right: seasons + episodes, or streams. */
 class DetailActivity : Activity() {
@@ -123,7 +117,7 @@ class DetailActivity : Activity() {
 
     private fun playBest(videoId: String, label: String) {
         chosen = videoId to label
-        startActivityForResult(Intent(this, PlayerActivity::class.java).putItem(item).putExtra("videoId", videoId).putExtra("label", label).putExtra("auto", true), 0)
+        startActivityForResult(Intent(this, PlayerActivity::class.java).putItem(item).putExtra("videoId", videoId).putExtra("label", label).putExtra("auto", true).putExtra("episode", episodeTitle(videoId)), 0)
     }
 
     @Deprecated("Deprecated in Java")
@@ -149,15 +143,16 @@ class DetailActivity : Activity() {
         var failed = ""
         var pending = sources.size
         // Leave 500MB spare so Android doesn't start killing things over low storage.
-        val free = filesDir.usableSpace - 500_000_000L
+        val free = Torrent.room(this)
+        val kept = Torrent.kept(this)
         val settings = Settings(this)
         fun render() {
             val sort = settings.sort
             Sort.entries.forEachIndexed { i, s -> (sorts.getChildAt(i) as TextView).text = (if (s == sort) "■ " else "□ ") + s.label }
-            val good = playable(found, free, HEVC_HW, AV1_HW, sort, settings.hideUnseeded)
+            val good = playable(found, free, HEVC_HW, AV1_HW, sort, settings.hideUnseeded).sortedBy { kept == null || !it.infoHash.equals(kept, true) }
             status.text = "$label: ${good.size} streams, ${found.size - good.size} hidden" +
                 (if (pending > 0) "…" else "") + failed
-            lines.set(good.map { s -> strip(s) to { play(s, videoId) } })
+            lines.set(good.map { s -> strip(s, kept) to { play(s, videoId) } })
             list.scrollToPosition(0)
         }
         sorts.removeAllViews()
@@ -174,28 +169,11 @@ class DetailActivity : Activity() {
         }
     }
 
-    /** Two tight lines: release name, then quality, seed meter, size and the rest. */
-    private fun strip(s: Stream): CharSequence {
-        val text = s.label.lines()
-        val body = text.drop(1).filter { it.isNotBlank() }
-        val stats = body.firstOrNull { "👤" in it || "💾" in it }
-        val out = SpannableStringBuilder(body.firstOrNull { it != stats } ?: text[0]).append("\n")
-        val small = out.length
-        out.append((Regex("\\d{3,4}p").find(s.label)?.value ?: "--").uppercase().padEnd(7))
-        if (s.seeds >= 0) {
-            val level = minOf(10, (ln(s.seeds + 1.0) * 2).roundToInt())
-            out.colored("|".repeat(level), getColor(if (level > 6) R.color.green else if (level > 3) R.color.amber else R.color.rose)).colored("|".repeat(10 - level), getColor(R.color.line_strong))
-            out.append("%5d  ".format(s.seeds))
-        }
-        if (s.size > 0) out.append(if (s.size >= 1e9) "%6.2f GB  ".format(s.size / 1e9) else "%6.0f MB  ".format(s.size / 1e6))
-        out.append((listOf(stats?.substringAfter("⚙️", "")?.trim().orEmpty()) + body.drop(1).filter { it != stats }).filter { it.isNotEmpty() }.joinToString("  "))
-        out.setSpan(TypefaceSpan("monospace"), small, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        out.setSpan(RelativeSizeSpan(0.82f), small, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return out
-    }
+    private fun episodeTitle(videoId: String) = meta?.videos?.firstOrNull { it.id == videoId }?.title?.ifEmpty { null }
 
     private fun play(s: Stream, videoId: String) = open(PlayerActivity::class.java, item) {
         putExtra("videoId", videoId)
+        putExtra("episode", episodeTitle(videoId))
         putExtra("release", s.label)
         putExtra("url", s.url)
         putExtra("infoHash", s.infoHash)

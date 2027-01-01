@@ -21,6 +21,7 @@ class VhsView(c: Context) : View(c) {
     var title = ""
     var detail = ""
     var note = ""
+    var prompt = ""
     var waiting = true // false once there is nothing left to wait for
     /** A still of what is coming, framed above the title. */
     var picture: Bitmap? = null
@@ -64,6 +65,7 @@ class VhsView(c: Context) : View(c) {
         g.split(detail, m, h - m, 13, left)
         g.split(note, m, h - m + context.dp(20), 13, left)
         if (waiting) g.split("Up to a minute is normal", m, m + context.dp(50), 13, left)
+        g.split(prompt, m, m + context.dp(78), 15, left)
         if (waiting && now / 900 % 2 == 0L) g.split("TUNING", w - m - context.dp(96), m + context.dp(22), 22, left)
         removeCallbacks(again) // or every start() would speed the static up
         postDelayed(again, 80)

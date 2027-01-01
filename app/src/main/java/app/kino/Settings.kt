@@ -16,6 +16,19 @@ class Settings(c: Context) {
         get() = prefs.getString("subtitles", null) ?: Locale.getDefault().isO3Language
         set(v) = prefs.edit().putString("subtitles", v).apply()
 
+    var subtitleSize: TextSize
+        get() = TextSize.valueOf(prefs.getString("subtitleSize", null) ?: TextSize.MEDIUM.name)
+        set(v) = prefs.edit().putString("subtitleSize", v.name).apply()
+
+    var subtitleStyle: TextStyle
+        get() = TextStyle.valueOf(prefs.getString("subtitleStyle", null) ?: TextStyle.SHADOW.name)
+        set(v) = prefs.edit().putString("subtitleStyle", v.name).apply()
+
+    /** Empty for whatever each video starts with. Also follows the last pick in the player. */
+    var audioLanguage: String
+        get() = prefs.getString("audio", null).orEmpty()
+        set(v) = prefs.edit().putString("audio", v).apply()
+
     var hideUnseeded: Boolean
         get() = prefs.getBoolean("hideUnseeded", true)
         set(v) = prefs.edit().putBoolean("hideUnseeded", v).apply()

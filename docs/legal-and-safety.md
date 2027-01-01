@@ -13,7 +13,7 @@ Kino is a player. It hosts no video, and includes no addon that provides video. 
 - **Your IP address is visible** to other peers and to trackers.
 - **You also upload.** Kino shares pieces of the video, at up to 100 KB/s, while the player is open. In many countries, sharing copyrighted material is treated more seriously than watching it.
 - **There is no VPN, proxy or anonymity feature.**
-- The torrent stops when you leave the player, and the video is deleted. If the app is killed, leftovers are removed the next time you play a torrent.
+- The torrent stops when you leave the player, so nothing is shared after that. The last video stays on the device so you can go back to it, and is deleted when another torrent starts or when you open Kino more than three days later.
 
 ## Addons
 

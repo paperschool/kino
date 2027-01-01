@@ -34,8 +34,8 @@ class ChannelsTest {
     @Test fun smallPoolsRepeat() = assertTrue(ids(pool.take(2)).size > 10)
 
     @Test fun progressMovesThroughEveryStage() {
-        val steps = listOf(startPercent(false, 0, 0, 0, 4000), startPercent(false, 3, 0, 0, 4000), startPercent(true, 9, 0, 0, 4000),
-            startPercent(true, 9, 4_000_000, 0, 4000), startPercent(true, 9, 90_000_000, 0, 4000), startPercent(true, 9, 90_000_000, 2000, 4000), startPercent(true, 9, 0, 9000, 4000))
+        val steps = listOf(startPercent(false, 0, 0f, 0, 4000), startPercent(false, 3, 0f, 0, 4000), startPercent(true, 9, 0f, 0, 4000),
+            startPercent(true, 9, .5f, 0, 4000), startPercent(true, 9, 1f, 0, 4000), startPercent(true, 9, 1f, 2000, 4000), startPercent(true, 9, 0f, 9000, 4000))
         assertEquals(listOf(0, 6, 10, 40, 70, 85, 99), steps)
     }
 
@@ -55,6 +55,42 @@ class ChannelsTest {
             {"id":"tt1:1:2","season":1,"episode":2,"released":"2099-01-01T00:00:00.000Z"}]}""")
         assertEquals(listOf("tt1:1:1"), show(series("7.0"), ch, "2026-12-31T04:00:00Z")!!.episodes.map { it.id })
         assertNull(show(series(""), ch, "2026-12-31T04:00:00Z"))
+    }
+
+    @Test fun titlesTakeTurns() {
+        val big = (1..240).map { Show(Item("tt$it", "movie", "Film $it", ""), 100, emptyList()) }
+        val week = (0 until 7).flatMap { d -> schedule(big, "kino", 1, day + d * 24 * 60 * MINUTE).map { it.videoId } }
+        assertTrue("${week.toSet().size} of ${week.size}", week.toSet().size > week.size * 0.9)
+    }
+
+    @Test fun waitsWhileItIsGettingThere() {
+        assertEquals(20, secondsLeft((70..80).toList()))
+        assertNull(secondsLeft(List(15) { 30 }))
+        assertNull("nearly there", giveUp(50, true, 9, 30, 200_000, false))
+        assertNull("data flowing", giveUp(50, true, 9, null, 900_000, false))
+        assertNull("still early", giveUp(20, true, 1, 300, 1000, false))
+        assertNull("nothing better", giveUp(100, true, 1, 300, 1000, true))
+        assertNotNull("crawling", giveUp(35, true, 2, 300, 20_000, false))
+        assertNotNull("nobody", giveUp(25, false, 0, null, 0, false))
+        assertNotNull("endless", giveUp(120, true, 9, 30, 900_000, false))
+    }
+
+    @Test fun bigIsFineWithEnoughSeeds() {
+        fun s(label: String, seeds: Int, gb: Double) = Stream(label, null, label, -1, emptyList(), emptyMap(), (gb * 1e9).toLong(), seeds)
+        val l = listOf(s("small 1080p", 100, 2.0), s("big 1080p", 446, 6.1), s("huge 1080p", 152, 38.6), s("dub 1080p Dual Audio", 141, 2.3), s("ita 1080p \uD83C\uDDEE\uD83C\uDDF9", 900, 2.0))
+        assertEquals("big 1080p", forChannel(l)[0].label)
+        assertEquals("dub 1080p Dual Audio", forChannel(l, "eng")[0].label)
+        assertEquals("ita", forChannel(l, "ita")[0].label.take(3))
+        assertEquals("ita", forChannel(l).last().label.take(3))
+    }
+
+    @Test fun findsOtherLanguages() {
+        fun s(label: String, seeds: Int) = Stream(label, null, label, -1, emptyList(), emptyMap(), 2_000_000_000, seeds)
+        val it = "\uD83C\uDDEE\uD83C\uDDF9"; val gb = "\uD83C\uDDEC\uD83C\uDDE7"; val pt = "\uD83C\uDDF5\uD83C\uDDF9"
+        val plain = s("Film 1080p", 200)
+        val l = listOf(plain, s("Film 1080p $gb / $it", 50), s("Film small 1080p $it", 3), s("Film 1080p Dual Audio", 40), s("Filme 1080p $pt", 9))
+        assertEquals(mapOf("ita" to 50, "por" to 9, SEVERAL to 40), otherLanguages(l, plain, setOf("eng")).associate { (k, v) -> k to v.seeds })
+        assertEquals(setOf("por", SEVERAL, UNSTATED), otherLanguages(l, l[1], setOf("eng", "ita")).map { o -> o.first }.toSet())
     }
 
     @Test fun channelNumbersAreUnique() = assertEquals(Channels.ALL.size, Channels.ALL.map { it.number }.toSet().size)

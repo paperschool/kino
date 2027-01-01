@@ -11,14 +11,14 @@ Standalone Stremio-addon player for the Anker Capsule 3. One APK, no Mac or serv
 
 ## Design rules
 - Plain Views. No Compose, WebView or animations.
-- Torrent engine only runs while the player is open. Video is deleted on exit.
+- Torrent engine only runs while the player is open. The last video stays on disk for a quick return; one at most.
 - Whole file must fit in free storage.
 - Rows load only when about to be seen (Film/TV have 20+ each).
 - Look: Gunmetal Sakura Dark palette. Sakura fill for focused buttons/posters; raised strip + edge bar for lists. Colours live in `res/values/styles.xml`.
 
 ## Findings
 - libtorrent 2.1.0-39 ignores its sequential flag here, so `Torrent.kt` sets piece priorities itself
-  (nearest 1MB, then 8MB, 24MB, 64MB).
+  (nearest 1MB, then 8MB, 24MB, 256MB).
 - Slow starts came from peers spreading over too wide a top tier, and from single slow peers holding the next piece.
   Projector, 4 alternating runs each, same film: 22.3s before, 14.0s after (worst 39s -> 15s). MP4s also need their
   index read first (about 4MB for the test film), then a second jump when resuming.

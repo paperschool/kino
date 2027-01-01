@@ -1,14 +1,13 @@
 package app.kino
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -17,6 +16,7 @@ import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.TypefaceSpan
 import android.util.LruCache
 import android.view.View
@@ -26,6 +26,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import java.net.URL
 import java.util.concurrent.Executors
+import kotlin.math.ln
+import kotlin.math.roundToInt
 
 val io = Executors.newFixedThreadPool(4)
 val main = Handler(Looper.getMainLooper())
@@ -81,10 +83,25 @@ fun Activity.gridBackground() {
     window.setBackgroundDrawable(BitmapDrawable(resources, tile).apply { setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) })
 }
 
-fun Activity.menu(title: String, entries: List<Pair<String, () -> Unit>>) {
-    AlertDialog.Builder(this).setTitle(title)
-        .setItems(entries.map { it.first }.toTypedArray()) { _, i -> entries[i].second() }
-        .show().listView.setSelector(R.drawable.selected)
+/** Two tight lines: release name, then quality, seed meter, size and the rest. */
+fun Context.strip(s: Stream, kept: String? = null): CharSequence {
+    val text = s.label.lines()
+    val body = text.drop(1).filter { it.isNotBlank() }
+    val stats = body.firstOrNull { "👤" in it || "💾" in it }
+    val out = SpannableStringBuilder(body.firstOrNull { it != stats } ?: text[0]).append("\n")
+    val small = out.length
+    out.append((Regex("\\d{3,4}p").find(s.label)?.value ?: "--").uppercase().padEnd(7))
+    if (kept != null && s.infoHash.equals(kept, true)) out.colored("ON DISK  ", getColor(R.color.accent))
+    if (s.seeds >= 0) {
+        val level = minOf(10, (ln(s.seeds + 1.0) * 2).roundToInt())
+        out.colored("|".repeat(level), getColor(if (level > 6) R.color.green else if (level > 3) R.color.amber else R.color.rose)).colored("|".repeat(10 - level), getColor(R.color.line_strong))
+        out.append("%5d  ".format(s.seeds))
+    }
+    if (s.size > 0) out.append(if (s.size >= 1e9) "%6.2f GB  ".format(s.size / 1e9) else "%6.0f MB  ".format(s.size / 1e6))
+    out.append((listOf(stats?.substringAfter("⚙️", "")?.trim().orEmpty()) + body.drop(1).filter { it != stats }).filter { it.isNotEmpty() }.joinToString("  "))
+    out.setSpan(TypefaceSpan("monospace"), small, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    out.setSpan(RelativeSizeSpan(0.82f), small, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    return out
 }
 
 /** The muted copy is made once at load: recolouring on every frame made scrolling slower on the projector. */
@@ -134,11 +151,11 @@ class Holder(v: View) : RecyclerView.ViewHolder(v)
 
 /** Vertical list of focusable strips. */
 class LinesAdapter : RecyclerView.Adapter<Holder>() {
-    private var lines: List<Pair<CharSequence, () -> Unit>> = emptyList()
+    private var lines: List<Pair<CharSequence, () -> Any?>> = emptyList()
 
     init { setHasStableIds(true) } // by position, so focus survives a refresh
 
-    fun set(l: List<Pair<CharSequence, () -> Unit>>) { lines = l; notifyDataSetChanged() }
+    fun set(l: List<Pair<CharSequence, () -> Any?>>) { lines = l; notifyDataSetChanged() }
     override fun getItemCount() = lines.size
     override fun getItemId(i: Int) = i.toLong()
     override fun onCreateViewHolder(p: ViewGroup, t: Int) = Holder(p.context.text(14f).apply {

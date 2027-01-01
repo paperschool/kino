@@ -2,6 +2,32 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.7.0
+
+### Added
+- **TV banner on channels:** press OK for the channel, what's on, how long is left and what's next, with every control in one row below: Back on the left, play in the middle, the rest on the right. Films and episodes get the same bar, with when they end.
+- **Subtitle look:** four sizes, and no background, a drop shadow or a highlight. In the subtitle menu and in Settings.
+- **Resume without reloading:** the last torrent you played stays on disk (up to three days, or until another one starts), so going back to it is almost instant. It's marked **ON DISK** in the stream list.
+- **Pick a stream while it loads:** press OK on the tuning or loading screen for the full stream list.
+- **Audio button** in the player: switch between the languages in a video, or jump to another stream that seems to have yours, at the same point. Your pick carries over to the next video, and Kino favours streams that have it. Also in Settings.
+- **Speed button**, in place of the cog.
+- Icons for the player buttons, named as you highlight them.
+
+### Changed
+- Menus slide in from the side, in the same style as the rest of the app, with the current choice highlighted.
+- A short Kino splash while Home loads.
+- New loading screen for films and episodes, in the middle of the screen.
+- **More variety on channels:** genre channels draw on far more titles, a film stays on one genre channel at a time, and nothing repeats until the channel has been through its list.
+- **Smarter stream choice:** big files are fine when they have the seeds for it. Kino now estimates how long a slow stream needs and only switches if it isn't getting anywhere.
+- Up and Down no longer change channel.
+- Back goes up one level at a time: from the page to its tab, then Home, then out.
+
+### Fixed
+- **Loading got stuck at 70%:** Kino lost nearly everyone it was downloading from just before jumping to where you were watching, and then often gave up on the stream.
+- Less waste while a stream starts, and up to 256MB loaded ahead (was 64MB) to ride out slow patches.
+- Player buttons line up.
+- Subtitles move up out of the way of the player bar.
+
 ## 1.6.0
 
 ### Added

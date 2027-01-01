@@ -48,7 +48,7 @@ sequenceDiagram
         T-->>P: Bytes ready to read
     end
     You->>P: Leave the player
-    P->>T: close(), delete the video
+    P->>T: close(), save progress and keep the video
 ```
 
 ### Channels
@@ -56,8 +56,8 @@ sequenceDiagram
 There is no broadcast and no server: each device works out the same guide by itself.
 
 - **Pool:** each channel draws on up to a few hundred rated titles from the catalogue addon. It's fetched once a day and kept on disk. Most channels are a genre or a mix of them, Christmas is a title search, decades keep the 150 best-known films of their years, and moods with no genre, such as Cyberpunk, are hand-picked lists in `Picks.kt`.
-- **Schedule:** the day starts at 04:00 UTC and is filled back to back using each title's listed length. Every slot goes to the title with the lowest hash of seed, channel, day and slot, so a title joining or leaving the pool changes few slots.
-- **Tuning in:** the player picks a well-seeded stream and starts at the current time minus the programme's start. A stream that fails or takes over 40 seconds is replaced by the next best, then by the next programme.
+- **Schedule:** the day starts at 04:00 UTC and is filled back to back using each title's listed length. Every slot goes to the title with the lowest hash of seed, channel, day and slot, so a title joining or leaving the pool changes few slots. Each title gets one day in a cycle as long as the pool allows, and a film in several genres belongs to one of their channels at a time, so repeats are rare.
+- **Tuning in:** the player picks a well-seeded stream and starts at the current time minus the programme's start. A stream that fails, has no peers after 25 seconds, or isn't expected to start within a minute is replaced by the next best, then by the next programme.
 
 Listed lengths are approximate, so programmes can start a little early or late. Two devices match only if they have the same seed and got the same catalogue that day. Channels aren't saved to history.
 
@@ -105,6 +105,9 @@ Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
 | `Rows.kt` | Which rows each tab shows |
 | `Channels.kt` | Channel list, daily schedule, stream choice for channels |
 | `Picks.kt` | Titles for the hand-picked channels |
+| `Banner.kt` | What's on, along the bottom of the player |
+| `LoadingView.kt` | The loading screen for films and episodes |
+| `SubtitleLook.kt` | Subtitle size and style |
 | `Guide.kt`, `VhsView.kt` | The guide with its preview pane, and the tape effect while tuning |
 | `EffectsView.kt` | Old TV effects laid over a playing channel |
 | `MainActivity.kt` | Top bar, tabs, poster rows, settings |
@@ -114,13 +117,14 @@ Everything is in [`app/src/main/java/app/kino`](../app/src/main/java/app/kino).
 | `AddonsActivity.kt` | Add and remove addons |
 | `Settings.kt`, `History.kt` | Saved preferences and progress |
 | `Updates.kt` | Finds and installs new releases |
+| `Panel.kt`, `SplashView.kt` | Side menus, and the opening splash |
 | `Ui.kt` | Shared view helpers and image loading |
 
 ### Design rules
 
 - Plain views. No Compose, WebView or animations.
 - Rows load only when they're about to be seen.
-- The torrent engine runs only while the player is open, and the video is deleted on exit.
+- The torrent engine runs only while the player is open, and only the last video is kept, for up to three days.
 - The whole file must fit in free storage, because it's written to disk as it plays.
 
 Findings and open questions are in [NOTES.md](../NOTES.md).

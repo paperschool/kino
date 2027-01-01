@@ -1,6 +1,7 @@
 package app.kino
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -12,9 +13,10 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -33,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.R as UiR
 import java.io.File
 import java.util.Locale
@@ -40,9 +43,7 @@ import java.util.Locale
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
     private lateinit var view: PlayerView
-    private lateinit var status: TextView
-    private lateinit var loading: LinearLayout
-    private lateinit var spinner: ProgressBar
+    private lateinit var loading: LoadingView
     private lateinit var item: Item
     private lateinit var videoId: String
     private var player: ExoPlayer? = null
@@ -54,13 +55,22 @@ class PlayerActivity : Activity() {
     private val settings by lazy { Settings(this) }
     private var autoPending = false
     private var release = ""
-    private lateinit var heading: TextView
+    private lateinit var banner: Banner
 
     // Simple mode: Kino picks the stream, using the same candidates and fallback as channels.
     private var auto = false
     private var note = ""
 
-    // Channel mode only, apart from candidates, offered, tuning, generation and giveUp.
+    private var streams: List<Stream> = emptyList() // everything found, for picking by hand
+    private var stream: Stream? = null // the one playing
+    private var before: Stream? = null // the one left for another language
+    private var wanted: String? = null // the language it was left for, until that is known to be there
+    private var searched = false
+    private var picked = false // by hand, so don't switch away from it
+    private var picker: Dialog? = null
+    private val percents = ArrayDeque<Int>() // the last 15 seconds of loading
+
+    // Channel mode only, apart from candidates, offered, tuning and generation.
     private var channel: Channel? = null
     private lateinit var vhs: VhsView
     private lateinit var effects: EffectsView
@@ -72,7 +82,6 @@ class PlayerActivity : Activity() {
     private var misses = 0
     private var generation = 0
     private var offered = 0
-    private val giveUp = Runnable { tryNext("was too slow") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -89,8 +98,8 @@ class PlayerActivity : Activity() {
             setShowNextButton(false)
             setShowPreviousButton(false)
             controllerAutoShow = false
-            // The stock focus highlight is nearly invisible.
-            findViewById<View>(UiR.id.exo_settings).setBackgroundResource(R.drawable.focus)
+            // Its speed and audio menus are buttons of their own here, in line with the rest.
+            findViewById<View>(UiR.id.exo_settings).visibility = View.GONE
             // The stock CC button can't list subtitles that aren't loaded yet.
             findViewById<DefaultTimeBar>(UiR.id.exo_progress).apply {
                 setPlayedColor(getColor(R.color.accent))
@@ -98,47 +107,103 @@ class PlayerActivity : Activity() {
                 setBufferedColor(getColor(R.color.sage))
                 setUnplayedColor(getColor(R.color.line_strong))
             }
-            val bar = findViewById<ViewGroup>(UiR.id.exo_basic_controls)
-            bar.addView(button("← Back") { finish() }, 0)
-            bar.addView(button("Start over") { startOver() }, 1)
-            bar.addView(button("CC") { subtitleMenu() }, 2)
-            if (channel != null) {
-                fun label() = if (settings.effects.isEmpty()) "Effects off" else "Effects on"
-                lateinit var toggle: TextView
-                toggle = button(label()) { settings.toggleEffects(); effects.on = settings.effects; toggle.text = label() }
-                bar.addView(toggle, 3)
+            val bar = findViewById<LinearLayout>(UiR.id.exo_basic_controls)
+            bar.gravity = Gravity.CENTER_VERTICAL
+            bar.setPadding(0, 0, dp(18), 0)
+            findViewById<LinearLayout>(UiR.id.exo_time).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                addView(button("← Back") { finish() }, 0, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
             }
+            // Names the highlighted icon.
+            val label = text(12f, dim = true).caps().apply { setPadding(0, 0, dp(8), 0) }
+            bar.addView(label, 0)
+            var at = 1
+            fun icon(image: Int, name: () -> String, click: () -> Unit) = ImageView(context).apply {
+                setImageResource(image)
+                imageTintList = getColorStateList(R.color.item_text)
+                scaleType = ImageView.ScaleType.CENTER
+                setBackgroundResource(R.drawable.focus)
+                isFocusable = true
+                contentDescription = name()
+                setOnClickListener { click(); contentDescription = name(); label.text = name() }
+                setOnFocusChangeListener { _, on -> label.text = if (on) name() else "" }
+                bar.addView(this, at++, LinearLayout.LayoutParams(dp(38), dp(34)))
+            }
+            icon(R.drawable.ic_restart, { "Start over" }) { startOver() }
+            icon(R.drawable.ic_subtitles, { "Subtitles" }) { subtitleMenu() }
+            icon(R.drawable.ic_audio, { "Audio" }) { audioMenu() }
+            icon(R.drawable.ic_speed, { "Speed" }) { speedMenu() }
+            if (channel != null) {
+                lateinit var toggle: ImageView
+                fun off() = settings.effects.isEmpty()
+                toggle = icon(R.drawable.ic_effects, { if (off()) "Effects off" else "Effects on" }) {
+                    settings.toggleEffects()
+                    effects.on = settings.effects
+                    toggle.imageAlpha = if (off()) 110 else 255
+                }
+                toggle.imageAlpha = if (off()) 110 else 255
+            }
+            // Everything along the bottom, like a TV box, so nothing sits over the picture.
+            setShowRewindButton(false)
+            setShowFastForwardButton(false)
+            val play = findViewById<View>(UiR.id.exo_play_pause)
+            (play.parent as ViewGroup).removeView(play)
+            play.setBackgroundResource(R.drawable.focus)
+            findViewById<FrameLayout>(UiR.id.exo_bottom_bar).apply {
+                setBackgroundColor(0)
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER
+                    addView(button("-10") { player?.seekBack() })
+                    addView(play, LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginStart = dp(10); marginEnd = dp(10) })
+                    addView(button("+30") { player?.seekForward() })
+                }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+            }
+            findViewById<View>(UiR.id.exo_controls_background).setBackgroundColor(0)
         }
-        status = text(13f, "Starting", dim = true).mono().apply { gravity = Gravity.CENTER }
-        spinner = ProgressBar(this)
-        loading = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(32), dp(16), dp(32), dp(16))
-            setBackgroundResource(R.drawable.menu)
-            addView(spinner, LinearLayout.LayoutParams(dp(48), dp(48)))
-            heading = text(18f).caps().apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4)) }
-            addView(heading)
-            addView(status)
-        }
+        loading = LoadingView(this)
         effects = EffectsView(this, settings.effects)
         view.overlayFrameLayout!!.addView(effects) // over the picture, under the controls
+        view.overlayFrameLayout!!.addView(loading)
+        banner = Banner(this)
+        view.overlayFrameLayout!!.addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { shown -> banner.visibility = shown; fillBanner(); banner.post { liftSubtitles() } })
+        view.subtitleView?.look(settings)
         setContentView(FrameLayout(this).apply {
             addView(view)
-            // Above centre, so it never covers the play button.
-            addView(loading, FrameLayout.LayoutParams(dp(400), WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
             vhs = VhsView(context).apply { visibility = View.GONE }
             addView(vhs)
         })
         val ch = channel
         if (ch != null) { tune(ch); return }
         auto = intent.getBooleanExtra("auto", false)
-        if (auto) { heading.text = intent.getStringExtra("label"); pickBest(); return }
-        heading.text = item.name
+        loading.title(if (auto) intent.getStringExtra("label") else item.name)
+        if (auto) { pickBest(); return }
         val keys = intent.getStringArrayExtra("headerKeys")!!
         start(Stream(intent.getStringExtra("release")!!, intent.getStringExtra("url"), intent.getStringExtra("infoHash"), intent.getIntExtra("fileIdx", -1),
             intent.getStringArrayExtra("trackers")!!.toList(), keys.zip(intent.getStringArrayExtra("headerValues")!!).toMap(), 0, -1), History.position(this, videoId))
         searchSubtitles()
+    }
+
+    /** Keeps them above the bar while it is up. They sit inside the picture, which may have black bars of its own. */
+    private fun liftSubtitles() {
+        val v = view.subtitleView ?: return
+        if (v.height == 0) return
+        val covered = if (banner.visibility == View.VISIBLE) banner.height - (view.height - v.height) / 2f else 0f
+        v.setBottomPaddingFraction(maxOf(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION, covered / v.height + 0.03f))
+    }
+
+    private fun fillBanner() {
+        if (banner.visibility != View.VISIBLE) return
+        val ch = channel
+        if (ch != null) { on?.let { p -> banner.show(ch, p, programmes.firstOrNull { it.start >= p.end }) }; return }
+        val p = player
+        val total = p?.duration?.takeIf { it > 0 } ?: 0
+        val left = if (p == null) 0 else ((total - p.currentPosition) / p.playbackParameters.speed).toLong().coerceAtLeast(0)
+        val episode = intent.getStringExtra("episode")
+        val (season, number) = videoId.split(":").takeIf { it.size >= 3 }?.takeLast(2) ?: listOf("", "")
+        banner.show(if (item.type == "movie") "Film" else if (season.isEmpty()) "Episode" else "Season $season  ·  Episode $number",
+            listOfNotNull(item.name, episode).joinToString(": "), left, total)
     }
 
     private fun searchSubtitles() {
@@ -149,24 +214,42 @@ class PlayerActivity : Activity() {
     }
 
     private fun pickBest() {
-        status.text = "Finding a stream"
+        loading.show(null, "Finding a stream", "")
         load({ bestStreams() }) { r ->
             val found = r.getOrNull()
             if (r.isFailure) leave(NOTHING, "couldn't reach the stream addon")
             else if (found == null) leave(NOTHING, "no addon provides streams. Add one in Settings.")
             else if (found.isEmpty()) leave(NOTHING, "no streams")
-            else { candidates = ArrayDeque(found); offered = found.size; tryNext() }
+            else { offer(found); tryNext() }
         }
     }
 
     private fun leave(result: Int, why: String = "") { setResult(result, Intent().putExtra("why", why)); finish() }
 
-    /** The few most likely to play well, best first, or null if no addon provides streams. Fails if none could be reached. */
+    /** Everything playable, likeliest to play well first, or null if no addon provides streams. Fails if none could be reached. */
     private fun bestStreams(): List<Stream>? {
         val answers = Addons.all(this).filter { it.supports("stream", item.type, videoId) }.ifEmpty { return null }.map { a -> runCatching { a.streams(item.type, videoId) } }
         if (answers.all { it.isFailure }) answers.first().getOrThrow()
-        val good = playable(answers.flatMap { it.getOrDefault(emptyList()) }, filesDir.usableSpace - 500_000_000L, DetailActivity.HEVC_HW, DetailActivity.AV1_HW, hideUnseeded = true)
-        return forChannel(good).take(4)
+        val good = playable(answers.flatMap { it.getOrDefault(emptyList()) }, Torrent.room(this), DetailActivity.HEVC_HW, DetailActivity.AV1_HW, hideUnseeded = true)
+        val kept = Torrent.kept(this)
+        return forChannel(good, settings.audioLanguage).sortedBy { kept == null || !it.infoHash.equals(kept, true) }
+    }
+
+    private fun offer(found: List<Stream>) {
+        streams = found
+        candidates = ArrayDeque(found.take(4))
+        offered = candidates.size
+    }
+
+    /** The same list as on a film's page, over whatever is loading. */
+    private fun pickStream() {
+        val kept = Torrent.kept(this)
+        picker = menu("Pick a stream", streams.sortedWith(settings.sort.order).map { s -> strip(s, kept) to {
+            candidates.remove(s)
+            if (auto) { if (!tuning) save(); stopPlayback() } else static("Tuning in", on!!.title)
+            attempt(s, "Your pick")
+            picked = true
+        } })
     }
 
     private fun tune(ch: Channel) {
@@ -190,6 +273,7 @@ class PlayerActivity : Activity() {
         vhs.title = title
         vhs.detail = detail
         vhs.note = ""
+        vhs.prompt = ""
         vhs.waiting = true
         if (title.isEmpty()) vhs.picture = null
         vhs.start()
@@ -199,10 +283,14 @@ class PlayerActivity : Activity() {
     }
 
     private fun air(p: Programme) {
+        picker?.dismiss()
+        streams = emptyList()
+        searched = false
+        before = null
         on = p
         item = p.item
         videoId = p.videoId
-        heading.text = p.title
+        loading.title(p.title)
         val gen = static("Finding a stream", p.title)
         vhs.picture = null
         load({
@@ -211,8 +299,7 @@ class PlayerActivity : Activity() {
         load({ bestStreams() }) { r ->
             if (gen != generation) return@load
             if (r.isSuccess && r.getOrNull() == null) { static("No addon provides streams. Add one in Settings.", p.title); vhs.waiting = false; return@load }
-            candidates = ArrayDeque(r.getOrNull().orEmpty())
-            offered = candidates.size
+            offer(r.getOrNull().orEmpty())
             tryNext()
         }
     }
@@ -224,21 +311,26 @@ class PlayerActivity : Activity() {
             if (!tuning) save() // it broke part-way, so carry on from there
             stopPlayback()
             val s = candidates.removeFirstOrNull() ?: return leave(ALL_FAILED)
-            tuning = true
-            note = if (why == null) "Up to a minute is normal" else "The last stream $why\nTrying ${offered - candidates.size} of $offered"
-            start(s, History.position(this, videoId))
-            main.postDelayed(giveUp, 40_000)
-            searchSubtitles()
+            attempt(s, if (why == null) "Up to a minute is normal" else "The last stream $why\nTrying ${offered - candidates.size} of $offered")
             return
         }
         val p = on ?: return
         val s = candidates.removeFirstOrNull()
         if (s == null) { if (++misses < 3) { rollOn(join = false); vhs.note = "Nothing would play for ${p.title}, so here's what's next" } else noSignal(); return }
         static("Tuning in", p.title)
-        vhs.note = if (why == null) "" else "Switched to stream ${offered - candidates.size} of $offered: the last one $why"
-        val late = System.currentTimeMillis() - p.start
-        start(s, if (joining || late > 10 * MINUTE) late.coerceAtLeast(0) else 0)
-        main.postDelayed(giveUp, 40_000)
+        attempt(s, if (why == null) "" else "Switched to stream ${offered - candidates.size} of $offered: the last one $why")
+    }
+
+    /** Loads a stream with the wait screen up, in simple mode or on a channel. */
+    private fun attempt(s: Stream, why: String, at: Long? = null) {
+        tuning = true
+        picked = false
+        percents.clear()
+        note = why
+        vhs.note = why
+        vhs.prompt = "[OK] Pick a stream yourself"
+        val late = System.currentTimeMillis() - (on?.start ?: 0)
+        start(s, at ?: if (auto) History.position(this, videoId) else if (joining || late > 10 * MINUTE) late.coerceAtLeast(0) else 0)
         searchSubtitles()
     }
 
@@ -250,14 +342,13 @@ class PlayerActivity : Activity() {
         if (next != null) air(next) else tune(channel!!) // past the end of the day's schedule
     }
 
-    private fun noSignal() { static("No signal. Up or Down to change channel.", ""); vhs.waiting = false }
+    private fun noSignal() { static("No signal. Press Back for the guide.", ""); vhs.waiting = false }
 
     private fun stopPlayback() {
         main.removeCallbacks(tick)
-        main.removeCallbacks(giveUp)
         player?.release()
         player = null
-        torrent?.let { t -> Thread { t.close() }.start() }
+        torrent?.close(keep = !tuning)
         torrent = null
     }
 
@@ -278,6 +369,7 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         val entries = ArrayList<Pair<String, () -> Unit>>()
         entries += "Off" to { p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
+        entries += "Size and style" to { subtitleLook(settings) { view.subtitleView?.look(settings) } }
         p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && !isAddon(it) }.forEach { g ->
             val f = g.getTrackFormat(0)
             entries += "In video: ${listOfNotNull(f.language?.let(::languageName), f.label).joinToString(" ").ifEmpty { "unnamed" }}" to { select(g) }
@@ -295,6 +387,58 @@ class PlayerActivity : Activity() {
         menu(if (subtitles == null) "Subtitles (still searching…)" else "Subtitles", entries)
     }
 
+    private fun iso3(code: String?) = runCatching { Locale.forLanguageTag(code!!).isO3Language }.getOrNull()?.takeIf { it.isNotEmpty() && it != "und" }
+
+    /** The languages inside this video, then those other streams of it seem to have. The pick carries over to the next video. */
+    private fun audioMenu() {
+        val p = player ?: return
+        val now = stream ?: return
+        val tracks = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        val inside = tracks.mapIndexed { i, g ->
+            val f = g.getTrackFormat(0)
+            val sound = when (f.channelCount) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> null }
+            (if (g.isSelected) "■ " else "□ ") + listOfNotNull(iso3(f.language)?.let(::languageName) ?: "Track ${i + 1}", f.label, sound).joinToString("  ·  ") to {
+                iso3(f.language)?.let { settings.audioLanguage = it }
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+            }
+        }
+        val others = otherLanguages(streams, now, tracks.mapNotNull { iso3(it.getTrackFormat(0).language) }.toSet())
+            .sortedBy { (l, _) -> if (l == SEVERAL || l == UNSTATED) "~$l" else languageName(l) }
+            .map { (l, s) ->
+                val name = when (l) { SEVERAL -> "Several languages, not named"; UNSTATED -> "Ordinary release"; else -> languageName(l) }
+                "→ " + listOfNotNull(name, "other stream", if (s.seeds >= 0) "${s.seeds} seeds" else null, if (s.size > 0) "%.1f GB".format(s.size / 1e9) else null).joinToString("  ·  ") to { switchTo(s, l) }
+            }
+        val back = before?.let { s -> listOf("← The stream before this one" to { switchTo(s, "") }) }.orEmpty()
+        val searching = streams.isEmpty() && !searched
+        val dialog = menu(if (searching) "Audio (looking for other languages…)" else if (others.isEmpty()) "Audio: no other languages found" else "Audio", inside + others + back)
+        picker = dialog
+        if (!searching) return
+        searched = true
+        val id = videoId
+        load({ bestStreams() }) { r ->
+            if (id != videoId) return@load
+            streams = r.getOrNull().orEmpty()
+            if (dialog.isShowing) { dialog.dismiss(); audioMenu() }
+        }
+    }
+
+    /** The same point of the same video from another stream, for its language. */
+    private fun switchTo(s: Stream, language: String) {
+        val at = player?.currentPosition ?: 0
+        before = stream
+        wanted = language.takeIf { it in Settings.LANGUAGES || it == "hin" }
+        settings.audioLanguage = wanted ?: ""
+        if (channel == null && !auto) { save(); stopPlayback(); start(s, at); searchSubtitles(); return }
+        if (auto) { if (!tuning) save(); stopPlayback() } else static("Changing language", on!!.title)
+        attempt(s, "Changing language", at)
+        picked = true
+    }
+
+    private fun speedMenu() {
+        val p = player ?: return
+        menu("Speed", listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { s -> (if (p.playbackParameters.speed == s) "■ " else "□ ") + "${s}x" to { p.setPlaybackSpeed(s) } })
+    }
+
     /** The player only takes subtitle files along with the video, so reload in place. The video data is already on disk. */
     private fun attach(s: Subtitle) {
         val p = player ?: return
@@ -310,7 +454,6 @@ class PlayerActivity : Activity() {
         if (!autoPending || p.currentTracks.isEmpty || subtitles == null) return
         autoPending = false
         val lang = settings.subtitleLanguage
-        fun iso3(code: String?) = runCatching { Locale.forLanguageTag(code!!).isO3Language }.getOrNull()
         val inside = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSupported && iso3(it.getTrackFormat(0).language) == lang }
         if (inside != null) select(inside) else subtitles!!.firstOrNull { it.lang == lang }?.let(::attach)
     }
@@ -326,13 +469,14 @@ class PlayerActivity : Activity() {
 
     private fun start(s: Stream, position: Long) {
         release = s.label
+        stream = s
         error = null
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         val hash = s.infoHash
         val url = s.url
         val video: DataSource.Factory
         if (url == null) {
-            val t = Torrent(hash!!, s.fileIdx, s.trackers, File(filesDir, "torrent"))
+            val t = Torrent(hash!!, s.fileIdx, s.trackers, File(filesDir, "torrent"), position > 0)
             torrent = t
             video = TorrentDataSource.Factory(t)
         } else {
@@ -356,6 +500,7 @@ class PlayerActivity : Activity() {
             .setSeekBackIncrementMs(10_000)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .build()
+        if (settings.audioLanguage.isNotEmpty()) p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(settings.audioLanguage).build()
         player = p
         view.player = p
         p.addListener(object : Player.Listener {
@@ -368,11 +513,17 @@ class PlayerActivity : Activity() {
                 val g = tracks.groups.firstOrNull(::isAddon)
                 if (selectAddonTrack && g != null) { selectAddonTrack = false; select(g) }
                 autoSubtitle()
+                val spoken = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.map { iso3(it.getTrackFormat(0).language) }
+                wanted?.takeIf { spoken.isNotEmpty() }?.let { l ->
+                    wanted = null
+                    if (l !in spoken && null !in spoken) settings.audioLanguage = ""
+                    if (l !in spoken) Toast.makeText(this@PlayerActivity, if (null in spoken) "This stream doesn't say which languages it has" else "No ${languageName(l)} in this stream after all", Toast.LENGTH_LONG).show()
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_BUFFERING) { waitStarted = System.currentTimeMillis(); waitBytes = torrent?.downloaded() ?: 0; percent = 0 }
                 if (state == Player.STATE_READY) Log.i(TAG, "ready after ${System.currentTimeMillis() - waitStarted}ms")
-                if (state == Player.STATE_READY && tuning) { tuning = false; misses = 0; main.removeCallbacks(giveUp); vhs.clear(); if (channel != null) effects.start() }
+                if (state == Player.STATE_READY && tuning) { tuning = false; misses = 0; vhs.clear(); if (channel != null) effects.start() }
                 if (state == Player.STATE_ENDED) { if (channel == null) finish() else main.post { rollOn(join = false) } }
             }
         })
@@ -391,13 +542,23 @@ class PlayerActivity : Activity() {
             val p = player ?: return
             val net = torrent?.status() ?: ""
             val buffering = p.playbackState == Player.STATE_BUFFERING
-            loading.visibility = if (error != null || buffering && (!tuning || auto)) View.VISIBLE else View.GONE
-            spinner.visibility = if (error == null) View.VISIBLE else View.GONE
             // Playback starts once BUFFER_MS is loaded.
             val now = torrent?.percent(waitBytes, p.totalBufferedDuration, BUFFER_MS) ?: (p.totalBufferedDuration * 100 / BUFFER_MS).coerceAtMost(99).toInt()
             if (buffering) percent = maxOf(percent, now) // never runs backwards
-            if (tuning) vhs.detail = "[%s] %d%%  %s  %s".format("#".repeat(percent / 5).padEnd(20, '.'), percent, torrent?.step() ?: "Buffering", net)
-            status.text = if (auto) "Loading $percent%" + (if (tuning) "\n$note" else "") else error ?: ((torrent?.step() ?: "Buffering") + " $percent%" + "\n" + net)
+            percents.addLast(percent)
+            if (percents.size > 16) percents.removeFirst()
+            val t = torrent
+            val ready = t == null || t.hasInfo
+            val left = if (ready) secondsLeft(percents) else null
+            val eta = if (left == null || left > 180) "" else ", about ${left.coerceAtLeast(1)}s left"
+            if (tuning && buffering && !picked) giveUp(((System.currentTimeMillis() - waitStarted) / 1000).toInt(), ready, t?.peers() ?: 0, left, t?.rate() ?: Long.MAX_VALUE, candidates.isEmpty())
+                ?.let { Log.i(TAG, "giving up at $percent%, $left s left: $it"); tryNext(it); return }
+            if (tuning) vhs.detail = "[%s] %d%%%s  %s  %s".format("#".repeat(percent / 5).padEnd(20, '.'), percent, eta, t?.step() ?: "Buffering", net)
+            val failed = error
+            if (failed != null) loading.show(null, "Stopped", failed, failed = true)
+            else if (buffering && (!tuning || auto)) loading.show(percent, (t?.step() ?: "Buffering") + eta,
+                if (auto && tuning) "$note\n\n[OK] Pick a stream yourself" else net)
+            else loading.hide()
             if (ticks++ % 10 == 0) {
                 val v = p.videoDecoderCounters
                 Log.i(TAG, "pos=${p.currentPosition / 1000}s buffered=${p.totalBufferedDuration / 1000}s buffering=$buffering " +
@@ -405,6 +566,7 @@ class PlayerActivity : Activity() {
                     "video=${p.videoFormat?.let { "${it.sampleMimeType} ${it.width}x${it.height}" }} audio=${p.audioFormat?.sampleMimeType} $net")
             }
             if (ticks % 30 == 0) save()
+            fillBanner()
             main.postDelayed(this, 1000)
         }
     }
@@ -424,13 +586,8 @@ class PlayerActivity : Activity() {
             if (e.action == KeyEvent.ACTION_UP) view.hideController()
             return true
         }
-        val step = when (e.keyCode) { KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> 1; KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> -1; else -> 0 }
-        val ch = channel
-        if (ch != null && step != 0 && !view.isControllerFullyVisible) {
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
-                val all = Channels.ALL.filter { it.type == ch.type }
-                tune(all[Math.floorMod(all.indexOf(ch) + step, all.size)])
-            }
+        if (tuning && streams.isNotEmpty() && (e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER)) {
+            if (e.action == KeyEvent.ACTION_UP) pickStream()
             return true
         }
         if (tuning && !auto && e.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e) // nothing to control yet
@@ -455,6 +612,7 @@ class PlayerActivity : Activity() {
         super.onStop()
         save()
         generation++
+        picker?.dismiss()
         stopPlayback()
         finish()
     }

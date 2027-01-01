@@ -60,12 +60,12 @@ object Channels {
 
     /** Fetched once a day and kept on disk, so the guide can't shift halfway through an evening. */
     private fun pool(c: Context, ch: Channel, day: Long): List<Show> {
-        val key = "$day/${ch.number}"
+        val key = "$day-v2/${ch.number}"
         synchronized(pools) { pools[key] }?.let { return it }
         val root = File(c.filesDir, "channels")
         val file = File(root, key)
         val pool = runCatching { JSONArray(file.readText()).objects().map(::fromJson) }.getOrNull() ?: fetch(c, ch, day).also { p ->
-            root.listFiles()?.filter { it.name != "$day" }?.forEach { it.deleteRecursively() }
+            root.listFiles()?.filter { it.name != "$day-v2" }?.forEach { it.deleteRecursively() }
             file.parentFile!!.mkdirs()
             file.writeText(JSONArray(p.map(::toJson)).toString())
         }
@@ -83,11 +83,13 @@ object Channels {
                 .mapNotNull { id -> runCatching { show(cat.addon.rawMeta(ch.type, id), ch, before) }.getOrNull() }
         } else {
             val cat = catalogs.first { (it.browse || it.needsGenre) && ch.genres.first() in it.genres }
-            val pages = if (ch.type == "movie") listOf(0, 50, 100) else listOf(0, 50)
             val decade = ch.genres.size == 10
+            val film = ch.type == "movie"
+            val pages = List(if (ch.genres.size > 2) (if (film) 3 else 2) else if (film) 8 else 4) { it * 50 } // series come with every episode, so are far bigger
             val settled = Instant.ofEpochMilli(day - 120 * DAY).toString() // newer films may only exist as cinema recordings
             // Trimmed page by page: a decade is 1500 titles. Years come in no useful order, so the best known are kept.
-            ch.genres.filter { it in cat.genres }.flatMap { g -> pages.flatMap { p -> cat.addon.metas(cat, genre = g, skip = p).filter { !decade || it.optString("released") < settled }.mapNotNull { m -> show(m, ch, before)?.let { it to m.optDouble("popularity", 0.0) } } } }
+            val rivals = if (ch.genres.size == 1) ALL.filter { it.type == ch.type && it.genres.size == 1 && it.search.isEmpty() && it.picks.isEmpty() }.map { it.genres[0] } else emptyList()
+            ch.genres.filter { it in cat.genres }.flatMap { g -> pages.flatMap { p -> cat.addon.metas(cat, genre = g, skip = p).filter { (!decade || it.optString("released") < settled) && (rivals.isEmpty() || home(it, rivals, day) in listOf(null, g)) }.mapNotNull { m -> show(m, ch, before)?.let { it to m.optDouble("popularity", 0.0) } } } }
                 .distinctBy { it.first.item.id }.let { all -> if (!decade) all else all.sortedByDescending { it.second }.take(150) }.map { it.first }
         }
         return shows.ifEmpty { throw java.io.IOException("Nothing to show") }
@@ -122,16 +124,24 @@ fun minutes(s: String): Int {
 /**
  * Fills a day back to back. Each slot goes to the title with the lowest hash of seed, channel, day and slot, so a title
  * joining or leaving the pool changes only the slots it wins, not the whole day.
+ *
+ * Titles take turns: each has one day in a cycle as long as the pool allows, so nothing comes back until the cycle does.
  */
 fun schedule(pool: List<Show>, seed: String, channel: Int, day: Long): List<Programme> {
     val out = ArrayList<Programme>()
     if (pool.isEmpty()) return out
     val used = HashSet<String>()
+    val perDay = (DAY / MINUTE / pool.map { it.minutes }.average()).toInt() + 2
+    val cycle = listOf(16, 12, 8, 6, 4, 3, 2).firstOrNull { pool.size >= it * perDay } ?: 1
+    val turns = mix("$seed|$channel".hashCode().toLong())
+    // 0 is today's turn. If those run out, take from the days furthest from today.
+    fun wait(s: Show) = Math.floorMod(rank(turns, s.item.id) - day / DAY, cycle.toLong()).let { if (it == 0L) 0 else 1 + Math.abs(it - cycle / 2) }
+    val waits = pool.associateWith(::wait)
     var t = day
     while (t < day + DAY) {
         val key = mix("$seed|$channel|${day / DAY}|${out.size}".hashCode().toLong())
         if (used.size == pool.size) used.clear()
-        val s = pool.filter { it.item.id !in used }.minBy { rank(key, it.item.id) }
+        val s = pool.filter { it.item.id !in used }.minWith(compareBy({ waits[it] }, { rank(key, it.item.id) }))
         used += s.item.id
         val e = s.episodes.minByOrNull { rank(key, it.id) }
         val end = minOf(t + s.minutes * MINUTE, day + DAY)
@@ -140,6 +150,10 @@ fun schedule(pool: List<Show>, seed: String, channel: Int, day: Long): List<Prog
     }
     return out
 }
+
+/** A title in several genres belongs to one of their channels at a time, and moves every four weeks. */
+private fun home(m: JSONObject, channels: List<String>, day: Long) = (m.optJSONArray("genres") ?: m.optJSONArray("genre")).strings()
+    .filter { it in channels }.minByOrNull { mix("${m.optString("id")}|$it|${day / DAY / 28}".hashCode().toLong()) }
 
 private fun rank(key: Long, id: String) = mix(key xor id.hashCode().toLong())
 
@@ -154,7 +168,68 @@ private fun mix(v: Long): Long {
 private val CAM = Regex("""\b(cam|hdcam|camrip|ts|hdts|telesync)\b""", RegexOption.IGNORE_CASE)
 private val FLAG = Regex("""[\x{1F1E6}-\x{1F1FF}]""") // Torrentio marks other languages with flags
 
-/** Channels pick for you, so: no camera copies or dubs if avoidable, then well seeded, then 1080p, then small enough to start fast. */
-fun forChannel(streams: List<Stream>) = streams.sortedWith(compareBy(
-    { CAM.containsMatchIn(it.label) }, { FLAG.containsMatchIn(it.label) },
-    { if (it.url != null) -5 else -(it.seeds.coerceIn(0, 50) / 10) }, { "1080p" !in it.label }, { it.size == 0L }, { it.size }))
+private val DUB = Regex("""\b(dual|multi)[ .-]?audio\b|\bdubbed\b""", RegexOption.IGNORE_CASE)
+private val COUNTRIES = mapOf("eng" to "GB US", "ita" to "IT", "spa" to "ES MX", "fra" to "FR", "deu" to "DE", "por" to "PT", "pob" to "BR PT", "rus" to "RU",
+    "jpn" to "JP", "kor" to "KR", "zht" to "CN TW", "pol" to "PL", "nld" to "NL", "ukr" to "UA", "swe" to "SE", "nor" to "NO", "dan" to "DK", "fin" to "FI",
+    "ces" to "CZ", "hun" to "HU", "tur" to "TR", "ell" to "GR", "ara" to "SA", "hin" to "IN", "heb" to "IL", "ron" to "RO")
+
+private fun speaks(label: String, language: String) = COUNTRIES[language].orEmpty().split(" ").any { c ->
+    c.isNotEmpty() && c.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("") in label
+}
+
+const val SEVERAL = "several"
+const val UNSTATED = "unstated"
+
+/**
+ * The best stream for each language that isn't in [have], going by the flags addons put on them, so only as good as those.
+ * Also one that says it has [SEVERAL] without naming them, and an ordinary release ([UNSTATED]) if [now] is a marked one.
+ */
+fun otherLanguages(streams: List<Stream>, now: Stream, have: Set<String>): List<Pair<String, Stream>> {
+    val others = streams.filter { it.url != now.url || !it.infoHash.equals(now.infoHash, true) }
+    val named = COUNTRIES.keys.filter { it !in have && !(it == "pob" && "por" in have) }
+        .mapNotNull { l -> forChannel(others.filter { speaks(it.label, l) }, l).firstOrNull()?.let { l to it } }
+    val portuguese = named.firstOrNull { it.first == "por" }?.second
+    val plain = others.filter { !FLAG.containsMatchIn(it.label) }
+    return named.filter { it.first != "pob" || it.second != portuguese } + listOfNotNull(
+        forChannel(plain.filter { DUB.containsMatchIn(it.label) }).firstOrNull()?.let { SEVERAL to it },
+        if (!FLAG.containsMatchIn(now.label)) null else forChannel(plain.filter { !DUB.containsMatchIn(it.label) }).firstOrNull()?.let { UNSTATED to it })
+}
+
+/** How well fed a stream is for its size: a big file is fine with enough people sharing it. */
+private fun supply(s: Stream): Int {
+    val perGb = s.seeds / (s.size / 1e9).coerceAtLeast(0.5)
+    return when {
+        s.url != null -> 0
+        s.size > 0 && s.seeds >= 40 && perGb >= 8 -> 0
+        s.seeds >= 15 && perGb >= 4 -> 1
+        s.seeds >= 5 -> 2
+        else -> 3
+    }
+}
+
+/**
+ * For when Kino picks: no camera copies or wrong languages if avoidable, then plenty of seeds for the size, then the wanted
+ * [audio], then 1080p, then the most seeds with a little held against size.
+ */
+fun forChannel(streams: List<Stream>, audio: String = "") = streams.sortedWith(compareBy(
+    { CAM.containsMatchIn(it.label) }, { FLAG.containsMatchIn(it.label) && !speaks(it.label, audio) }, { supply(it) },
+    { audio.isNotEmpty() && !speaks(it.label, audio) && !DUB.containsMatchIn(it.label) }, { "1080p" !in it.label },
+    { -it.seeds / Math.sqrt((it.size / 1e9).coerceAtLeast(1.0)) }))
+
+/** Seconds until 100, going by how far [percents] (one a second) moved. Null if it isn't moving. */
+fun secondsLeft(percents: List<Int>): Int? {
+    val moved = if (percents.size < 6) 0 else percents.last() - percents.first()
+    return if (moved <= 0) null else (100 - percents.last()) * (percents.size - 1) / moved
+}
+
+/** Why to move on from a stream that has been loading for [sec] seconds, or null to keep waiting. */
+fun giveUp(sec: Int, hasInfo: Boolean, peers: Int, left: Int?, rate: Long, last: Boolean): String? = when {
+    !hasInfo && peers == 0 && sec >= 25 -> "had nobody sharing it"
+    !hasInfo && sec >= 45 -> "never got going"
+    !hasInfo || sec < 30 -> null
+    sec >= (if (last) 240 else 120) -> "was too slow"
+    left != null && left <= 60 -> null
+    left == null && rate > 300_000 -> null // plenty arriving, it just doesn't show in the percentage yet
+    last -> null // nothing better to move to
+    else -> "was too slow"
+}
