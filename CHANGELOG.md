@@ -2,6 +2,10 @@
 
 Each release's notes on GitHub are copied from its section here.
 
+## 1.7.1
+
+The same app as 1.7.0 with a new version number, so that devices running a test build of 1.7.0 are offered the finished one.
+
 ## 1.7.0
 
 ### Added
